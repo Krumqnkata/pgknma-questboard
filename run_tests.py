@@ -17,10 +17,8 @@ STEPS = [
      [sys.executable, "manage.py", "makemigrations", "--check", "--dry-run"], ROOT / "backend"),
     ("Проверка на документацията на API-то",
      [sys.executable, "manage.py", "spectacular", "--file", os.devnull, "--fail-on-warn"], ROOT / "backend"),
-    ("Тестове на основното API (Django)",
+    ("Тестове (Django, с асистента)",
      [sys.executable, "manage.py", "test"], ROOT / "backend"),
-    ("Тестове на асистента (FastAPI)",
-     [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", "."], ROOT / "assistant_service"),
 ]
 
 

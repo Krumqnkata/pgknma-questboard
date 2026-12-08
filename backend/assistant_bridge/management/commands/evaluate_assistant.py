@@ -56,7 +56,7 @@ class Command(BaseCommand):
         keys = client.provider_keys()
         for name in PROVIDERS if options["provider"] == "all" else [options["provider"]]:
             if not keys.get(name):
-                self.stdout.write(self.style.WARNING(f"{name}: няма API ключ в .env (или асистентът е спрян) – пропуснат."))
+                self.stdout.write(self.style.WARNING(f"{name}: няма API ключ в .env, пропуснат."))
                 continue
             # Моделът от настройките, ако това е избраният доставчик; иначе препоръчаният.
             model = rules.model_name if name == rules.llm_provider else DEFAULT_MODELS[name]
@@ -93,7 +93,7 @@ class Command(BaseCommand):
         return {"id": case_id, "kind": kind, "ok": ok, "note": note, "seconds": seconds, "provider": provider}
 
     def check_hint(self, case):
-        answer = client.call("/hint", {"mission": case["mission"]}, self.model)
+        answer = client.call("hint", {"mission": case["mission"]}, self.model)
         hint = answer["hint"]
         leaked = [word for word in case["forbidden"] if word.lower() in hint.lower()]
         if leaked:
@@ -101,7 +101,7 @@ class Command(BaseCommand):
         return bool(hint.strip()), hint, answer.get("provider", "")
 
     def check_draft(self, case, cases):
-        draft = client.call("/mission-draft", {"idea": case["idea"], "guilds": cases["guilds"],
+        draft = client.call("mission_draft", {"idea": case["idea"], "guilds": cases["guilds"],
                                                "max_xp": cases["max_xp"]}, self.model)
         names = {guild["name"] for guild in cases["guilds"]}
         problems = []
@@ -116,7 +116,7 @@ class Command(BaseCommand):
         return not problems, ("; ".join(problems) + " – " if problems else "") + note, draft.get("provider", "")
 
     def check_query(self, case):
-        plan = client.call("/query/plan", {
+        plan = client.call("query_plan", {
             "question": case["question"],
             "tools": _tools(for_student=case["role"] == "ученик"),
             "context": {"today": "вторник", "now_period": "2", "role": case["role"]},

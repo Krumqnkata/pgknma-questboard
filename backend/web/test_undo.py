@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, make_mission, make_student, make_teacher
 from badges.models import Badge, StudentBadge
 from badges.services import give_badge, take_badge
 from economy.models import CoinWeek, XPTransaction
@@ -90,10 +90,11 @@ class UndoApprovalTests(TestCase):
 
     def test_undo_button_on_mission_page(self):
         self.client.force_login(self.teacher)
-        page = self.client.get(reverse("mission_detail", args=[self.mission.pk]))
-        self.assertContains(page, reverse("claim_undo", args=[self.claim.pk]))
-        response = self.client.post(reverse("claim_undo", args=[self.claim.pk]), {"why": "Грешна заявка"}, follow=True)
-        self.assertContains(response, "Потвърждението за")
+        claim = self.client.get(f"/api/app/missions/{self.mission.pk}/").json()["claims"][0]
+        self.assertEqual(claim["status"], "approved")  # бутонът „Отмени“ се показва при потвърдените
+        response = self.client.post(f"/api/app/claims/{self.claim.pk}/undo/", {"why": "Грешна заявка"},
+                                    content_type="application/json")
+        self.assertIn("Потвърждението за", response.json()["message"])
         self.assertEqual(xp_total(self.student), 0)
 
 
@@ -113,7 +114,7 @@ class TakeBadgeTests(TestCase):
             take_badge(self.teacher, automatic, "Не може")
 
 
-class RewardsPageUndoTests(TestCase):
+class RewardsPageUndoTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher, self.student = make_teacher(), make_student()
         self.client.force_login(self.teacher)
@@ -121,13 +122,14 @@ class RewardsPageUndoTests(TestCase):
         self.entry = XPTransaction.objects.get(is_bonus=True)
 
     def test_undo_from_rewards_page(self):
-        page = self.client.get(reverse("rewards"))
-        self.assertContains(page, "Отмени")
-        response = self.client.post(reverse("rewards"), {"action": "undo_bonus", "id": self.entry.pk,
-                                                         "why": "Грешен ученик"}, follow=True)
-        self.assertContains(response, "е отменен")
-        self.assertContains(response, "отменен</span>", html=False)
+        self.assertTrue(self.get_ok("rewards/")["recent"][0]["can_undo"])
+        result = self.post_ok("rewards/undo/", {"kind": "bonus", "id": self.entry.pk, "why": "Грешен ученик"})
+        self.assertIn("е отменен", result["message"])
+        recent = self.get_ok("rewards/")["recent"][0]
+        self.assertTrue(recent["undone"])
+        self.assertFalse(recent["can_undo"])
         self.assertEqual(xp_total(self.student), 0)
+        self.post_fails("rewards/undo/", {"kind": "bonus", "id": 999, "why": "Няма го"}, text="Няма такъв бонус")
 
     def test_admin_action(self):
         self.client.force_login(User.objects.create_superuser("a@example.com", "TaynaParola123"))

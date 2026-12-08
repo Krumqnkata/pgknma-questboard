@@ -98,8 +98,6 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "web.context_processors.navigation",
-                "web.context_processors.school",
             ],
         },
     },
@@ -345,12 +343,16 @@ UNFOLD = {
 }
 
 
-# ---------- Услуга на асистента ----------
-ASSISTANT_URL = os.getenv("ASSISTANT_URL", "http://127.0.0.1:8001")
-ASSISTANT_TOKEN = os.getenv("ASSISTANT_TOKEN", "")
-# Колко секунди чакаме асистента, преди да покажем съобщение за грешка.
-# Асистентът чака модела до 40 s (assistant_service/providers/base.py), а Django чака асистента малко повече.
-ASSISTANT_TIMEOUT_SECONDS = 50
+# ---------- Асистентът (assistant_bridge/llm/) ----------
+# Ключовете за езиковите модели. Кой доставчик и модел се ползва, се избира в администрацията.
+# Ключовете не се показват никъде: администрацията вижда само дали има ключ.
+LLM_API_KEYS = {
+    "openai": os.getenv("OPENAI_API_KEY", ""),
+    "gemini": os.getenv("GEMINI_API_KEY", ""),
+    "claude": os.getenv("ANTHROPIC_API_KEY", ""),
+}
+# Тестовият модел (без интернет и без ключ): само за автоматичните тестове.
+ASSISTANT_ALLOW_FAKE = "test" in sys.argv or env_bool("ASSISTANT_ALLOW_FAKE")
 
 
 # ---------- Сигурност в публикуваната версия ----------

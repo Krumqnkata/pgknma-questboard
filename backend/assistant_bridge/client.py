@@ -1,103 +1,96 @@
 """
-Връзка от Django към услугата на асистента (FastAPI).
+Връзката между правилата на сайта (services.py) и езиковия модел (llm/).
 
-Само Django говори с асистента – браузърът никога не го вика директно.
-Всяка заявка носи общия таен ключ ASSISTANT_TOKEN от .env и избрания
-в admin доставчик и модел.
+Браузърът никога не говори с модела директно: само Django, с ключовете от .env.
+Всяко действие получава избрания в администрацията доставчик и модел,
+проверява данните (llm/schemas.py) и вика логиката (llm/logic.py).
+
+    client.call("hint", {"mission": {...}})  →  {"hint": "...", "provider": "claude"}
+
+Ако моделът не отговори или върне нещо невалидно, се хвърля AssistantUnavailable
+с ясно съобщение, а останалата част от платформата продължава да работи.
 """
-import httpx
+import logging
+
 from django.conf import settings
+from pydantic import ValidationError
 
 from economy.models import GameSettings
+
+from .llm import logic
+from .llm.providers import ProviderError
+from .llm.schemas import (
+    AnswerRequest, CheckRequest, DiagnoseRequest, DraftRequest, HintRequest, PlanRequest, QuizDraftRequest,
+)
+
+logger = logging.getLogger("questboard.assistant")
+
+NAMES = dict(GameSettings.LlmProvider.choices)
+
+# Действията на асистента: име → (формат на заявката, функция в llm/logic.py)
+ACTIONS = {
+    "hint": (HintRequest, logic.make_hint),                  # подсказка по мисия (Ф10)
+    "mission_draft": (DraftRequest, logic.make_draft),       # чернова на мисия (Ф11)
+    "query_plan": (PlanRequest, logic.plan_query),           # коя справка да се изпълни
+    "query_answer": (AnswerRequest, logic.answer_query),     # отговорът от данните на справката
+    "quiz_draft": (QuizDraftRequest, logic.make_quiz),       # въпроси за тест на гилдия
+    "diagnose": (DiagnoseRequest, logic.explain_problems),   # обяснение на проблемите в системата
+}
 
 
 class AssistantUnavailable(Exception):
     """Асистентът не можа да отговори. Текстът се показва на потребителя."""
 
 
-def _headers():
-    return {"X-Assistant-Token": settings.ASSISTANT_TOKEN}
-
-
-NAMES = dict(GameSettings.LlmProvider.choices)
-
-
 def provider_keys():
-    """За кои доставчици има API ключ в .env на асистента: {"gemini": True, ...}. Празно, ако не работи."""
-    try:
-        response = httpx.get(f"{settings.ASSISTANT_URL}/health", headers=_headers(), timeout=2)
-    except httpx.HTTPError:
-        return {}
-    return response.json().get("providers", {}) if response.status_code == 200 else {}
+    """За кои доставчици има API ключ в .env: {"gemini": True, ...}. Самите ключове не се показват."""
+    return {name: bool(settings.LLM_API_KEYS.get(name)) for name in NAMES}
 
 
 def check_assistant_health(provider=None):
     """
-    Проверява дали услугата на асистента работи и има ли ключ за избрания доставчик.
-    Връща (True/False, съобщение за показване в admin).
+    За администрацията: има ли ключ за избрания доставчик.
+    Връща (True/False, съобщение). Без заявка към модела: за нея е бутонът „Провери асистента“.
     """
-    try:
-        response = httpx.get(f"{settings.ASSISTANT_URL}/health", headers=_headers(), timeout=2)
-    except httpx.HTTPError:
-        return False, "не отговаря (услугата е спряна или адресът е грешен)"
-
-    if response.status_code in (401, 403):
-        return False, "отказва достъп – ASSISTANT_TOKEN не съвпада"
-    if response.status_code != 200:
-        return False, f"грешка {response.status_code}"
     if not provider:
-        return True, "работи"
+        return True, "готов"
     name = NAMES.get(provider, provider)
-    if not response.json().get("providers", {}).get(provider):
-        return False, f"работи, но в .env няма API ключ за {name}"
-    return True, f"работи · има API ключ за {name}"
+    if not provider_keys().get(provider):
+        return False, f"в .env няма API ключ за {name}"
+    return True, f"има API ключ за {name}"
 
 
 def check_model():
     """
     Бутонът „Провери асистента“: една кратка заявка към избрания модел.
-    Връща (True/False, съобщение) – при грешка и оригиналния текст на доставчика.
+    Връща (True/False, съобщение), при грешка и оригиналния текст на доставчика.
     """
     choice = GameSettings.load().assistant_model()
-    label = f"{NAMES.get(choice['provider'], choice['provider'])} · {choice['model']}"
-    try:
-        response = httpx.post(f"{settings.ASSISTANT_URL}/check", json=choice, headers=_headers(),
-                              timeout=settings.ASSISTANT_TIMEOUT_SECONDS)
-    except httpx.TimeoutException:
-        return False, f"{label}: асистентът не отговори навреме."
-    except httpx.HTTPError:
-        return False, "Услугата на асистента не отговаря. Пуснете я със start.py."
-    if response.status_code in (401, 403):
-        return False, "Услугата на асистента отказва достъп – ASSISTANT_TOKEN не съвпада."
-    if response.status_code != 200:
-        return False, f"Услугата на асистента върна грешка {response.status_code}."
-
-    result = response.json()
-    if result.get("ok"):
-        return True, f"{label} работи – отговори за {result.get('seconds', 0)} s: „{result.get('answer', '')}“"
-    detail = f" (отговор на доставчика: {result['detail']})" if result.get("detail") else ""
-    return False, f"{label}: {result.get('error')}{detail}"
+    label = f"{NAMES.get(choice['provider'], choice['provider'])}, {choice['model']}"
+    result = logic.check_model(CheckRequest(**choice))
+    if result.ok:
+        return True, f"{label} работи. Отговори за {result.seconds} s: „{result.answer}“"
+    detail = f" (отговор на доставчика: {result.detail})" if result.detail else ""
+    return False, f"{label}: {result.error}{detail}"
 
 
-def call(path, payload, model=None):
+def call(action, payload, model=None):
     """
-    Изпраща заявка към асистента и връща отговора (речник) или хвърля AssistantUnavailable.
-    model – по желание друг доставчик и модел {"provider", "model"} (за контролните случаи).
+    Изпълнява действие на асистента и връща отговора (речник) или хвърля AssistantUnavailable.
+    model: по желание друг доставчик и модел {"provider", "model"} (за контролните случаи).
     """
-    body = {**(model or GameSettings.load().assistant_model()), **payload}
+    request_class, function = ACTIONS[action]
     try:
-        response = httpx.post(f"{settings.ASSISTANT_URL}{path}", json=body, headers=_headers(),
-                              timeout=settings.ASSISTANT_TIMEOUT_SECONDS)
-    except httpx.TimeoutException:
-        raise AssistantUnavailable("Асистентът не отговори навреме. Опитайте отново.")
-    except httpx.HTTPError:
-        raise AssistantUnavailable("Асистентът временно не е достъпен.")
-
-    if response.status_code == 200:
-        return response.json()
-    if response.status_code == 502:
-        # Грешка при езиковия модел – асистентът е върнал ясно съобщение.
-        raise AssistantUnavailable(response.json().get("detail") or "Асистентът не можа да отговори.")
-    if response.status_code in (401, 403, 503):
-        raise AssistantUnavailable("Асистентът не е настроен правилно. Съобщете на администратора.")
-    raise AssistantUnavailable(f"Асистентът върна грешка {response.status_code}.")
+        request = request_class.model_validate({**(model or GameSettings.load().assistant_model()), **payload})
+    except ValidationError:
+        logger.exception("Непълни данни за асистента (%s)", action)
+        raise AssistantUnavailable("Асистентът не можа да обработи заявката. Опитайте отново.")
+    try:
+        return function(request).model_dump()
+    except ProviderError as error:
+        # Грешка при езиковия модел: съобщението вече е ясно и на български.
+        raise AssistantUnavailable(str(error))
+    except Exception:
+        # Нещо непредвидено: потребителят вижда ясно съобщение, а подробностите остават в журнала.
+        logger.exception("Неочаквана грешка в асистента (%s)", action)
+        raise AssistantUnavailable("Асистентът не можа да отговори. Опитайте отново.")

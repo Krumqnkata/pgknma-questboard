@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .models import Guild, SchoolClass, User
+from .testing import app
 
 
 class GuildSeedTests(TestCase):
@@ -94,19 +95,45 @@ class AdminAddUserTests(TestCase):
 class LoginTests(TestCase):
     def test_login_with_email(self):
         User.objects.create_user("t@example.com", "TaynaParola123", role=User.Role.TEACHER)
-        response = self.client.post(reverse("login"), {"username": "t@example.com", "password": "TaynaParola123"})
-        # След входа отива на началната страница, която пък пренасочва според ролята.
-        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        response = self.client.post(app("login/"), {"email": "t@example.com", "password": "TaynaParola123"},
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["user"]["role"], "teacher")  # браузърът отваря „Днес“
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_wrong_password(self):
+        response = self.client.post(app("login/"), {"email": "nyama@example.com", "password": "x"},
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Грешен имейл или парола", response.json()["detail"])
+
+    def test_login_needs_the_csrf_cookie(self):
+        """Входът също иска CSRF ключа: друг сайт не може да ни впише с чужд акаунт."""
+        from django.test import Client
+
+        User.objects.create_user("t@example.com", "TaynaParola123", role=User.Role.TEACHER)
+        client = Client(enforce_csrf_checks=True)
+        data = {"email": "t@example.com", "password": "TaynaParola123"}
+        self.assertEqual(client.post(app("login/"), data, content_type="application/json").status_code, 403)
+        client.get(app("session/"))  # слага бисквитката csrftoken
+        token = client.cookies["csrftoken"].value
+        response = client.post(app("login/"), data, content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(response.status_code, 200)
+
+    def test_logout(self):
+        self.client.force_login(User.objects.create_user("t@example.com", "TaynaParola123", role=User.Role.TEACHER))
+        response = self.client.post(app("logout/"), content_type="application/json")
+        self.assertIsNone(response.json()["user"])
+        self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_home_without_login_is_public_landing(self):
-        response = self.client.get(reverse("home"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Как работи")
+        self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+        data = self.client.get(app("landing/")).json()
+        self.assertIn("missions", data["numbers"])
+        self.assertIsNone(self.client.get(app("session/")).json()["user"])
 
     def test_missions_require_login(self):
-        response = self.client.get(reverse("mission_list"))
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("login"), response["Location"])
+        self.assertEqual(self.client.get(app("missions/")).status_code, 403)
 
 
 class ImportUsersTests(TestCase):
@@ -182,21 +209,37 @@ class ForcePasswordChangeTests(TestCase):
         self.client.force_login(self.user)
 
     def test_every_page_redirects_to_password_change(self):
-        for url in (reverse("home"), reverse("mission_list"), "/api/me/"):
+        for url in (reverse("home"), reverse("mission_list")):
             with self.subTest(url=url):
                 self.assertRedirects(self.client.get(url), reverse("password_change"), fetch_redirect_response=False)
 
+    def test_api_refuses_until_the_password_is_changed(self):
+        for url in ("/api/me/", app("review/"), app("missions/")):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.json()["code"], "password_change")
+        self.assertTrue(self.client.get(app("session/")).json()["user"]["must_change_password"])
+        self.assertEqual(self.client.get(app("password/")).status_code, 200)
+
     def test_after_change_everything_works(self):
-        response = self.client.post(reverse("password_change"), {
+        response = self.client.post(app("password/"), {
             "old_password": "VremennaParola1",
             "new_password1": "NovaSigurnaParola!42",
             "new_password2": "NovaSigurnaParola!42",
         })
-        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertEqual(response.json()["message"], "Паролата е сменена.")
         self.user.refresh_from_db()
         self.assertFalse(self.user.must_change_password)
         self.assertTrue(self.user.check_password("NovaSigurnaParola!42"))
-        self.assertEqual(self.client.get(reverse("mission_list")).status_code, 200)
+        self.assertIn("_auth_user_id", self.client.session)  # входът остава
+        self.assertEqual(self.client.get(app("missions/")).status_code, 200)
+
+    def test_wrong_old_password(self):
+        response = self.client.post(app("password/"), {"old_password": "Greshna", "new_password1": "NovaSigurnaParola!42",
+                                                       "new_password2": "NovaSigurnaParola!42"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("old_password", response.json()["errors"])
 
 
 class LoginLockoutTests(TestCase):
@@ -210,22 +253,31 @@ class LoginLockoutTests(TestCase):
         self.addCleanup(setattr, security_log, "disabled", False)
 
     def login(self, password, email="t@example.com", ip="10.0.0.1"):
-        return self.client.post(reverse("login"), {"username": email, "password": password}, REMOTE_ADDR=ip)
+        return self.client.post(app("login/"), {"email": email, "password": password},
+                                content_type="application/json", REMOTE_ADDR=ip)
 
-    def fail(self, times, **kwargs):
+    def assertRefused(self, response, text):  # noqa: N802 – като assertContains
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(text, response.json()["detail"])
+
+    def assertLoggedIn(self, response):  # noqa: N802
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(response.json()["user"])
+
+    def fail_times(self, times, **kwargs):
         for _ in range(times):
             self.login("GreshnaParola", **kwargs)
 
     def test_correct_password_is_refused_while_locked(self):
-        self.fail(5)
+        self.fail_times(5)
         response = self.login("TaynaParola123")
-        self.assertEqual(response.status_code, 200)  # остава на входа
-        self.assertContains(response, "Твърде много неуспешни опити")
+        self.assertRefused(response, "Твърде много неуспешни опити")
+        self.assertEqual(response.json()["locked_minutes"], 15)
         self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_the_last_allowed_attempt_already_shows_the_lock(self):
-        self.fail(4)
-        self.assertContains(self.login("GreshnaParola"), "Опитайте отново след 15 мин.")
+        self.fail_times(4)
+        self.assertRefused(self.login("GreshnaParola"), "Опитайте отново след 15 мин.")
 
     def test_lock_expires(self):
         from datetime import timedelta
@@ -234,34 +286,33 @@ class LoginLockoutTests(TestCase):
 
         from .models import LoginAttempt
 
-        self.fail(5)
+        self.fail_times(5)
         LoginAttempt.objects.update(created_at=timezone.now() - timedelta(minutes=16))
-        self.assertRedirects(self.login("TaynaParola123"), reverse("home"), fetch_redirect_response=False)
+        self.assertLoggedIn(self.login("TaynaParola123"))
 
     def test_attempts_during_lock_do_not_extend_it(self):
         from .models import LoginAttempt
 
-        self.fail(12)
+        self.fail_times(12)
         self.assertEqual(LoginAttempt.objects.count(), 5)
 
     def test_success_clears_old_mistakes(self):
         from .models import LoginAttempt
 
-        self.fail(4)
+        self.fail_times(4)
         self.login("TaynaParola123")
         self.assertEqual(LoginAttempt.objects.count(), 0)
 
     def test_email_is_case_insensitive(self):
-        self.fail(5, email="T@Example.COM")
-        self.assertContains(self.login("TaynaParola123"), "Твърде много неуспешни опити")
+        self.fail_times(5, email="T@Example.COM")
+        self.assertRefused(self.login("TaynaParola123"), "Твърде много неуспешни опити")
 
     def test_one_address_trying_many_emails_is_stopped(self):
         for number in range(20):
             self.login("GreshnaParola", email=f"user{number}@example.com")
-        self.assertContains(self.login("TaynaParola123"), "Твърде много неуспешни опити")
+        self.assertRefused(self.login("TaynaParola123"), "Твърде много неуспешни опити")
         # от друг адрес същият имейл влиза нормално
-        response = self.login("TaynaParola123", ip="10.0.0.2")
-        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertLoggedIn(self.login("TaynaParola123", ip="10.0.0.2"))
 
     def test_limits_come_from_game_settings(self):
         from economy.models import GameSettings
@@ -269,8 +320,8 @@ class LoginLockoutTests(TestCase):
         game = GameSettings.load()
         game.login_max_attempts, game.login_lockout_minutes = 2, 3
         game.save()
-        self.fail(2)
-        self.assertContains(self.login("TaynaParola123"), "след 3 мин.")
+        self.fail_times(2)
+        self.assertRefused(self.login("TaynaParola123"), "след 3 мин.")
 
     def test_admin_login_is_protected_too(self):
         User.objects.create_superuser("a@example.com", "TaynaParola123")

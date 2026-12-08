@@ -1,5 +1,0 @@
-{# Показва всички полета на форма. #}
-{% for error in form.non_field_errors %}
-  <p class="message message-error">{{ error }}</p>
-{% endfor %}
-{% for field in form %}{% include "web/_field.html" %}{% endfor %}

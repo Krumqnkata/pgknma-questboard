@@ -9,7 +9,7 @@ from django.urls import reverse
 from PIL import Image
 
 from accounts.models import User
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from economy.models import GameSettings
 
 from .models import Claim, EvidenceFile
@@ -37,7 +37,7 @@ def pdf(name="otchet.pdf"):
 
 
 @override_settings(MEDIA_ROOT=MEDIA)
-class EvidenceFileTests(TestCase):
+class EvidenceFileTests(AppClientMixin, TestCase):
     @classmethod
     def tearDownClass(cls):
         super().tearDownClass()
@@ -121,20 +121,21 @@ class EvidenceFileTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 302)  # без вход – към страницата за вход
 
     def test_upload_through_the_mission_page(self):
-        self.client.force_login(self.student)
-        page = self.client.get(reverse("mission_detail", args=[self.mission.pk]))
-        self.assertContains(page, 'enctype="multipart/form-data"')
-        self.assertContains(page, "За видео сложи връзка")
-        response = self.client.post(reverse("mission_detail", args=[self.mission.pk]),
-                                    {"evidence": "", "files": [photo(), pdf()]}, follow=True)
-        self.assertContains(response, "Заявката е изпратена")
-        self.assertContains(response, "evidence-thumb")
-        self.assertContains(response, "otchet.pdf")
+        self.as_user(self.student)
+        page = f"missions/{self.mission.pk}/"
+        files = next(field for field in self.get_ok(page)["claim_form"]["fields"] if field["name"] == "files")
+        self.assertEqual(files["type"], "files")
+        self.assertIn("За видео сложи връзка", files["help"])
+        result = self.post_ok(page + "claim/", {"evidence": "", "files": [photo(), pdf()]}, form=True)
+        self.assertIn("Заявката е изпратена", result["message"])
+        shown = self.get_ok(page)["claim"]["files"]
+        self.assertEqual([item["is_image"] for item in shown], [True, False])
+        self.assertEqual(shown[1]["name"], "otchet.pdf")
 
     def test_teacher_sees_files_in_review_list(self):
         self.submit([photo()])
-        self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("review_list")), "evidence-thumb")
+        self.as_user(self.teacher)
+        self.assertTrue(self.get_ok("review/")["claims"][0]["files"][0]["is_image"])
 
     def test_api_upload(self):
         self.client.force_login(self.student)

@@ -1,4 +1,3 @@
-# Всички зависимости на системата – инсталират се с:
+# Всички зависимости на системата. Инсталират се с:
 #   pip install -r requirements.txt
 -r backend/requirements.txt
--r assistant_service/requirements.txt

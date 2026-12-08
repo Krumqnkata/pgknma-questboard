@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import Guild, User
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, make_mission, make_student, make_teacher
 from economy.models import CoinTransaction, Privilege
 from economy.services import approve_claim, buy_privilege
 from missions.services import submit_claim
@@ -12,7 +12,7 @@ from .models import Badge, StudentBadge
 from .services import award_badges, badge_cards
 
 
-class BadgeTests(TestCase):
+class BadgeTests(AppClientMixin, TestCase):
     """Значки за постижения (Ф16). Началните значки идват от миграцията."""
 
     def setUp(self):
@@ -88,11 +88,10 @@ class BadgeTests(TestCase):
 
     def test_home_profile_and_api(self):
         self.complete(1)
-        self.client.force_login(self.student)
-        home = self.client.get(reverse("home"))
-        self.assertContains(home, "Значки")
-        self.assertContains(home, "1 от 5")  # напредък към „Пет мисии“
-        self.assertContains(self.client.get(reverse("profile")), "Първа мисия")
+        self.as_user(self.student)
+        badges = {badge["name"]: badge for badge in self.get_ok("home/")["badges"]}
+        self.assertEqual((badges["Пет мисии"]["value"], badges["Пет мисии"]["threshold"]), (1, 5))  # „1 от 5“
+        self.assertIn("Първа мисия", [badge["name"] for badge in self.get_ok("profile/")["badges"]])
         data = self.client.get("/api/me/badges/").json()
         self.assertTrue(next(item for item in data if item["name"] == "Първа мисия")["earned"])
 

@@ -1,14 +1,13 @@
 from django.test import TestCase
-from django.urls import reverse
 
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from economy.services import approve_claim, reject_claim
 from missions.services import submit_claim
 
 from .models import Notification
 
 
-class NotificationTests(TestCase):
+class NotificationTests(AppClientMixin, TestCase):
     """Известия при потвърдена или отказана заявка и при ново ниво (Ф15)."""
 
     def setUp(self):
@@ -43,25 +42,26 @@ class NotificationTests(TestCase):
 
     def test_bell_shows_unread_count_and_page_marks_them_read(self):
         approve_claim(self.claim(xp=20), self.teacher)
-        self.client.force_login(self.student)
-        self.assertContains(self.client.get(reverse("home")), 'class="bell-count"')
+        self.as_user(self.student)
+        unread = self.get_ok("session/")["counts"]["notifications"]  # числото на звънчето
+        self.assertEqual(unread, self.student.notifications.count())  # потвърдена заявка и първа значка
 
-        response = self.client.get(reverse("notifications"))
-        self.assertContains(response, "е потвърдена")
-        self.assertContains(response, 'class="new-label"')  # беше непрочетено при отварянето
-        self.assertNotContains(response, 'class="bell-count"')
+        items = self.get_ok("notifications/")["notifications"]
+        approved = next(item for item in items if "е потвърдена" in item["text"])
+        self.assertFalse(approved["is_read"])  # беше непрочетено при отварянето
+        self.assertEqual(self.get_ok("session/")["counts"]["notifications"], 0)
         self.assertFalse(self.student.notifications.filter(read_at__isnull=True).exists())
 
     def test_teacher_has_no_bell_and_cannot_open_the_page(self):
-        self.client.force_login(self.teacher)
-        self.assertNotContains(self.client.get(reverse("review_list")), "icon-button bell")
-        self.assertEqual(self.client.get(reverse("notifications")).status_code, 403)
+        self.as_user(self.teacher)
+        self.assertNotIn("notifications", self.get_ok("session/")["counts"])
+        self.assertEqual(self.client.get(app("notifications/")).status_code, 403)
 
     def test_students_see_only_their_own(self):
         other = make_student("drug@example.com", nickname="Друг")
         approve_claim(self.claim(xp=20), self.teacher)
-        self.client.force_login(other)
-        self.assertNotContains(self.client.get(reverse("notifications")), "е потвърдена")
+        self.as_user(other)
+        self.assertNotContains(self.client.get(app("notifications/")), "е потвърдена")
 
     def test_api(self):
         approve_claim(self.claim(xp=20), self.teacher)

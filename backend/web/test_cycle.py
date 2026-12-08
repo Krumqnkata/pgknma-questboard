@@ -1,11 +1,11 @@
-"""Следващата стъпка, първите стъпки, късата форма, бързата проверка и менюто на учителя."""
+"""Следващата стъпка, първите стъпки, късата форма и бързата проверка."""
 from datetime import timedelta
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from economy.models import CoinTransaction, Privilege, Purchase, XPTransaction
 from economy.services import approve_claim, reject_claim, student_stats, xp_total
 from missions.models import Claim, Mission
@@ -15,7 +15,7 @@ from web.cycle import days_left, first_steps, student_cycle, teacher_cycle
 from web.forms import HomeworkForm, MissionForm
 
 
-class StudentCycleTests(TestCase):
+class StudentCycleTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.student = make_student()
@@ -64,15 +64,15 @@ class StudentCycleTests(TestCase):
             return [step.done for step in first_steps(self.student, student_stats(self.student))]
 
         self.assertEqual(titles(), [True, False, False, False])
-        self.client.force_login(self.student)
-        self.assertContains(self.client.get(reverse("home")), "Първи стъпки")
+        self.as_user(self.student)
+        self.assertEqual(len(self.get_ok("home/")["first_steps"]), 4)
         claim = submit_claim(self.student, make_mission(self.teacher, xp=60), "Готово")
         approve_claim(claim, self.teacher)
         self.assertEqual(titles(), [])
-        self.assertNotContains(self.client.get(reverse("home")), "Първи стъпки")
+        self.assertEqual(self.get_ok("home/")["first_steps"], [])
 
 
-class TeacherCycleTests(TestCase):
+class TeacherCycleTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.student = make_student()
@@ -96,32 +96,28 @@ class TeacherCycleTests(TestCase):
     def test_bulk_approve(self):
         claims = [submit_claim(self.student, make_mission(self.teacher, title=f"М{n}", xp=10), "Готово") for n in range(3)]
         foreign = submit_claim(self.student, make_mission(make_teacher("drug@example.com"), title="Чужда"), "Готово")
-        self.client.force_login(self.teacher)
-        page = self.client.get(reverse("review_list"))
-        self.assertContains(page, "Потвърди избраните")
-        self.assertContains(page, "Липсва снимка.")
-        response = self.client.post(reverse("review_bulk"), {"claim": [claims[0].pk, claims[1].pk, foreign.pk, "x"]}, follow=True)
-        self.assertContains(response, "Потвърдени: 2. Учениците получават общо 20 XP.")
+        self.as_user(self.teacher)
+        self.assertEqual(len(self.get_ok("review/")["claims"]), 3)
+        result = self.post_ok("review/bulk/", {"claims": [claims[0].pk, claims[1].pk, foreign.pk, "x"]})
+        self.assertEqual(result["message"], "Потвърдени: 2. Учениците получават общо 20 XP.")
+        self.assertEqual(len(result["problems"]), 1)  # чуждата заявка
         self.assertEqual(xp_total(self.student), 20)
         foreign.refresh_from_db()
         self.assertEqual(foreign.status, Claim.Status.PENDING)  # чуждата не минава
-        self.client.post(reverse("review_bulk"), {"claim": [claims[0].pk]})  # второ натискане не дава XP пак
+        self.post("review/bulk/", {"claims": [claims[0].pk]})  # второ натискане не дава XP пак
         self.assertEqual(xp_total(self.student), 20)
-        self.client.force_login(self.student)
-        self.assertEqual(self.client.post(reverse("review_bulk"), {"claim": [claims[2].pk]}).status_code, 403)
+        self.post_fails("review/bulk/", {"claims": []}, text="Не сте избрали заявка")
+        self.as_user(self.student)
+        self.assertEqual(self.post("review/bulk/", {"claims": [claims[2].pk]}).status_code, 403)
 
-    def test_menu_has_five_items(self):
-        self.client.force_login(self.teacher)
-        page = self.client.get(reverse("review_list")).content.decode()
-        nav = page[page.index('<nav class="nav"'):page.index("</nav>")]
-        for text in ("Днес", "Мисии", "Гилдии", "Награди", "Още"):
-            self.assertIn(text, nav)
-        for name, other in (("guild_list", "test_list"), ("test_list", "guild_list"), ("purchase_list", "rewards"),
-                            ("rewards", "purchase_list")):
-            self.assertContains(self.client.get(reverse(name)), reverse(other))
+    def test_cycle_on_the_today_page(self):
+        self.as_user(self.teacher)
+        cycle = self.get_ok("review/")["cycle"]
+        self.assertEqual([step["title"] for step in cycle["steps"]], ["Задай", "Провери", "Награди", "Виж резултата"])
+        self.assertEqual(cycle["link"], reverse("mission_create"))
 
 
-class ShortFormTests(TestCase):
+class ShortFormTests(AppClientMixin, TestCase):
     def test_only_six_fields_are_visible(self):
         form = MissionForm(instance=Mission(created_by=make_teacher()))
         self.assertEqual([field.name for field in form.main_fields], ["title", "description", "criteria", "guild", "xp", "deadline"])
@@ -133,28 +129,29 @@ class ShortFormTests(TestCase):
         teacher = make_teacher()
         mission = make_mission(teacher, is_group=True)
         self.assertTrue(MissionForm(instance=mission).more_open)
-        self.client.force_login(teacher)
-        page = self.client.post(reverse("mission_create"), {"title": "x", "is_group": "on", "hints_allowed": "on", "team_min": 1})
-        self.assertContains(page, '<details class="more-fields" open>')
+        self.as_user(teacher)
+        result = self.post_fails("missions/new/", {"title": "x", "is_group": "on", "hints_allowed": "on", "team_min": 1}, form=True)
+        self.assertIn("team_min", result["errors"])  # грешката е в „Още настройки“ и браузърът ги отваря
+        self.assertTrue(self.get_ok(f"missions/{mission.pk}/edit/")["form"]["more_open"])
 
 
-class RewardNoticeTests(TestCase):
+class RewardNoticeTests(AppClientMixin, TestCase):
     def test_item_from_mission_is_not_a_bonus(self):
         teacher, student = make_teacher(), make_student()
         mission = make_mission(teacher, reward_item=Privilege.objects.get(code="title_discoverer"))
         approve_claim(submit_claim(student, mission, "Готово"), teacher)
         notice = student.notifications.get(text__startswith="Спечели")
         self.assertEqual(notice.kind, Notification.Kind.REWARD)
-        self.client.force_login(student)
-        self.assertNotContains(self.client.get(reverse("home")), "Бонус от учител")
+        self.as_user(student)
+        self.assertNotIn("Бонус от учител", [item["label"] for item in self.get_ok("home/")["celebrations"]])
 
     def test_names_are_in_bulgarian(self):
         self.assertEqual(Privilege.objects.get(code="deadline_pass").name, "Удължен срок")
         self.assertEqual(Privilege.objects.get(code="hint_token").name, "Подсказка")
-        self.assertNotContains(self.client.get(reverse("terms")), "Hint Token")
+        self.assertNotContains(self.client.get(app("pages/terms/")), "Hint Token")
 
 
-class OrderTests(TestCase):
+class OrderTests(AppClientMixin, TestCase):
     """annotate(Count(...)) изхвърля подредбата от модела, затова се пише изрично."""
 
     def setUp(self):
@@ -165,40 +162,40 @@ class OrderTests(TestCase):
 
     def test_student_list_by_deadline(self):
         self.deadlines(9, 2, 5)
-        self.client.force_login(self.student)
-        rows = self.client.get(reverse("mission_list")).context["rows"]
-        self.assertEqual([mission.title for mission, _claim in rows], ["след 2", "след 5", "след 9"])
+        self.as_user(self.student)
+        rows = self.get_ok("missions/")["missions"]
+        self.assertEqual([mission["title"] for mission in rows], ["след 2", "след 5", "след 9"])
 
     def test_teacher_list_open_first(self):
         self.deadlines(9, 2, -4, -1)
-        self.client.force_login(self.teacher)
-        missions = self.client.get(reverse("mission_list")).context["missions"]
-        self.assertEqual([mission.title for mission in missions], ["след 2", "след 9", "след -1", "след -4"])
+        self.as_user(self.teacher)
+        missions = self.get_ok("missions/")["missions"]
+        self.assertEqual([mission["title"] for mission in missions], ["след 2", "след 9", "след -1", "след -4"])
 
     def test_pending_claims_first_on_the_home_page(self):
         approve_claim(submit_claim(self.student, self.deadlines(3)[0], "Готово"), self.teacher)
         waiting = submit_claim(self.student, self.deadlines(4)[0], "Готово")
-        self.client.force_login(self.student)
-        self.assertEqual(self.client.get(reverse("home")).context["recent_claims"][0], waiting)
+        self.as_user(self.student)
+        self.assertEqual(self.get_ok("home/")["claims"][0]["id"], waiting.pk)
 
     def test_weekly_board_shows_the_real_level(self):
         XPTransaction.objects.create(student=self.student, amount=600, reason="тест")
         XPTransaction.objects.update(created_at=timezone.now() - timedelta(days=30))
         XPTransaction.objects.create(student=self.student, amount=10, reason="тест")
-        self.client.force_login(self.student)
-        row = self.client.get(reverse("leaderboard"), {"period": "week"}).context["student_rows"][0]
-        self.assertEqual((row.xp, row.level.number), (10, 4))
+        self.as_user(self.student)
+        row = self.get_ok("leaderboard/?period=week")["students"][0]
+        self.assertEqual((row["xp"], row["level"]), (10, 4))
 
     def test_guilds_by_name_and_newest_session_first(self):
         from accounts.models import Guild
         from quizzes.models import GuildTest, TestSession
 
-        self.client.force_login(self.teacher)
-        names = [guild.name for guild in self.client.get(reverse("guild_list")).context["guilds"]]
+        self.as_user(self.teacher)
+        names = [guild["name"] for guild in self.get_ok("guilds/")["guilds"]]
         self.assertEqual(names, sorted(names))
         test = GuildTest.objects.create(guild=Guild.objects.first(), title="Тест", created_by=self.teacher)
         sessions = [TestSession.objects.create(test=test, teacher=self.teacher, code=str(n), expires_at=timezone.now())
                     for n in range(10)]
-        shown = list(self.client.get(reverse("test_list")).context["sessions"])
-        self.assertEqual(shown[0], sessions[-1])
-        self.assertNotIn(sessions[0], shown)
+        shown = [item["id"] for item in self.get_ok("tests/")["sessions"]]
+        self.assertEqual(shown[0], sessions[-1].pk)
+        self.assertNotIn(sessions[0].pk, shown)

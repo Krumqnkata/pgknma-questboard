@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.testing import make_student, make_teacher
+from accounts.testing import AppClientMixin, make_student, make_teacher
 from economy.models import GameSettings
 
 from .models import NicknameChange, User
@@ -77,31 +77,30 @@ class NicknameChangeTests(TestCase):
             change_nickname(make_teacher(), "Нещо")
 
 
-class NicknamePageTests(TestCase):
+class NicknamePageTests(AppClientMixin, TestCase):
     def setUp(self):
-        self.student = make_student()
-        self.client.force_login(self.student)
+        self.student = self.as_user(make_student())
 
     def test_form_on_profile(self):
-        response = self.client.get(reverse("profile"))
-        self.assertContains(response, "Смяна на псевдонима")
-        self.assertContains(response, "веднъж на 30 дни")
+        data = self.get_ok("profile/")
+        self.assertEqual((data["nickname"], data["nickname_change_days"]), ("Феникс", 30))
+        self.assertIsNone(data["next_nickname_change"])  # може да смени сега
 
     def test_successful_change(self):
-        response = self.client.post(reverse("profile"), {"nickname": "Сив Вълк"}, follow=True)
-        self.assertContains(response, "Псевдонимът ти вече е „Сив Вълк“.")
-        self.assertContains(response, "Следващата смяна е възможна от")  # формата изчезва до 30 дни
+        result = self.post_ok("profile/nickname/", {"nickname": "Сив Вълк"})
+        self.assertEqual(result["message"], "Псевдонимът ти вече е „Сив Вълк“.")
+        self.assertIsNotNone(self.get_ok("profile/")["next_nickname_change"])  # формата изчезва до 30 дни
 
-    def test_error_is_shown_next_to_the_field(self):
+    def test_error_is_shown(self):
         make_student("drug@example.com", nickname="Сокол")
-        response = self.client.post(reverse("profile"), {"nickname": "сокол"})
-        self.assertContains(response, "вече е зает")
+        self.post_fails("profile/nickname/", {"nickname": "сокол"}, text="вече е зает")
         self.student.refresh_from_db()
         self.assertEqual(self.student.nickname, "Феникс")
 
-    def test_teacher_profile_has_no_form(self):
-        self.client.force_login(make_teacher())
-        self.assertNotContains(self.client.get(reverse("profile")), "Смяна на псевдонима")
+    def test_teacher_profile_has_no_nickname(self):
+        self.as_user(make_teacher())
+        self.assertNotIn("nickname", self.get_ok("profile/"))
+        self.assertEqual(self.post("profile/nickname/", {"nickname": "Учо"}).status_code, 403)
 
 
 class NicknameAdminTests(TestCase):

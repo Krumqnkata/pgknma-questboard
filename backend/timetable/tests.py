@@ -133,8 +133,13 @@ class ReportPagesTests(TestCase):
 
     def test_reports_page(self):
         self.client.force_login(self.teacher)
-        response = self.client.get(reverse("reports"), {"report": "free_rooms", "day": "сряда", "period": "3"})
-        self.assertContains(response, "Свободни кабинети")
+        data = self.client.get("/api/app/reports/").json()  # възможностите за избор на страницата „Справки“
+        self.assertIn({"key": "free_rooms", "title": "Свободни кабинети"}, data["reports"])
+        self.assertIn("Елена Маринова", data["teachers"])
+        self.client.force_login(make_student())
+        data = self.client.get("/api/app/reports/").json()
+        self.assertEqual([item["key"] for item in data["reports"]], ["class_schedule"])  # само за своя клас
+        self.assertEqual(data["own_class"], "11А")
 
     def test_reports_api(self):
         self.client.force_login(self.teacher)

@@ -3,18 +3,17 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import SchoolClass
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from badges.services import progress_for
 from economy.services import approve_claim, xp_total
 from missions.models import Mission
 from missions.services import GameRuleError, missions_for_student, submit_claim
 
 
-class HomeworkTests(TestCase):
+class HomeworkTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.student = make_student()                       # 11А
@@ -33,7 +32,7 @@ class HomeworkTests(TestCase):
         self.assertIn(self.homework, missions_for_student(self.student))
         self.assertNotIn(self.homework, missions_for_student(self.other))
         self.assertNotIn(self.homework, missions_for_student())  # публичната страница
-        url = reverse("mission_detail", args=[self.homework.pk])
+        url = app(f"missions/{self.homework.pk}/")
         for user, status in ((self.student, 200), (self.other, 404), (self.teacher, 200)):
             self.client.force_login(user)
             self.assertEqual(self.client.get(url).status_code, status)
@@ -66,40 +65,42 @@ class HomeworkTests(TestCase):
             Mission(title="x", xp=10, deadline=timezone.now() + timedelta(days=1)).clean()  # мисия без гилдия
 
     def test_teacher_creates_homework(self):
-        self.client.force_login(self.teacher)
+        self.as_user(self.teacher)
+        fields = [field["name"] for field in self.get_ok("missions/new/?kind=homework")["form"]["fields"]]
+        self.assertIn("school_classes", fields)
+        self.assertNotIn("guild", fields)
         deadline = timezone.localtime(timezone.now() + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
         data = {"title": "Есе", "subject": "БЕЛ", "school_classes": [self.student.school_class_id], "description": "Напиши есе.",
                 "criteria": "Поне една страница.", "xp": 15, "deadline": deadline}
-        response = self.client.post(reverse("homework_create"), data, follow=True)
+        result = self.post_ok("missions/new/?kind=homework", data, form=True)
         homework = Mission.objects.get(title="Есе")
         self.assertTrue(homework.is_homework)
-        self.assertContains(response, "БЕЛ")
-        self.client.post(reverse("mission_edit", args=[homework.pk]), {**data, "xp": 12, "is_active": "on"})
+        self.assertEqual(self.get_ok(f"missions/{result['id']}/")["mission"]["subject"], "БЕЛ")
+        self.assertTrue(self.get_ok(f"missions/{homework.pk}/edit/")["is_homework"])
+        self.post_ok(f"missions/{homework.pk}/edit/", {**data, "xp": 12, "is_active": "on"}, form=True)
         homework.refresh_from_db()
         self.assertEqual((homework.xp, homework.kind), (12, "homework"))
 
     def test_pages(self):
-        self.client.force_login(self.student)
-        for name in ("home", "mission_list"):
-            page = self.client.get(reverse(name))
-            self.assertContains(page, "Домашна")
-            self.assertContains(page, "Математика")
-        self.assertContains(self.client.get(reverse("mission_list"), {"kind": "homework"}), "Задача 5")
+        self.as_user(self.student)
+        for cards in (self.get_ok("home/")["suggested"], self.get_ok("missions/")["missions"]):
+            card = next(item for item in cards if item["is_homework"])
+            self.assertEqual((card["subject"], card["source"], card["guild"]), ("Математика", "Математика", None))
         self.assertEqual(self.client.get("/api/missions/").json()[0]["guild_name"], None)
-        self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("mission_list")), "Математика")
+        self.as_user(self.teacher)
+        self.assertEqual(self.get_ok("missions/")["missions"][0]["subject"], "Математика")
 
 
-class LeaderboardTopTests(TestCase):
+class LeaderboardTopTests(AppClientMixin, TestCase):
     def test_top_10_and_100(self):
         from economy.models import XPTransaction
 
         students = [make_student(f"s{i}@example.com", f"Ученик{i:02d}") for i in range(12)]
         for i, student in enumerate(students):
             XPTransaction.objects.create(student=student, amount=(12 - i) * 10, reason="тест")
-        self.client.force_login(students[11])
-        page = self.client.get(reverse("leaderboard"))
-        self.assertEqual(len(page.context["student_rows"]), 10)
-        self.assertEqual(page.context["my_row"].rank, 12)  # собственият ред се вижда винаги
-        self.assertEqual([row.name for row in page.context["podium"]], ["Ученик00", "Ученик01", "Ученик02"])
-        self.assertEqual(len(self.client.get(reverse("leaderboard"), {"top": "100"}).context["student_rows"]), 12)
+        self.as_user(students[11])
+        data = self.get_ok("leaderboard/")
+        self.assertEqual(len(data["students"]), 10)
+        self.assertEqual(data["my_row"]["rank"], 12)  # собственият ред се вижда винаги
+        self.assertEqual([row["name"] for row in data["students"][:3]], ["Ученик00", "Ученик01", "Ученик02"])  # подиумът
+        self.assertEqual(len(self.get_ok("leaderboard/?top=100")["students"]), 12)

@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import SchoolClass
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from economy.models import GameSettings, Privilege, Purchase
 from economy.services import approve_claim, mark_purchase_used, reject_claim, unused_purchases
 from missions.deadlines import can_submit, deadline_for, missions_to_extend, unused_passes, use_pass, why_not_extend
@@ -17,7 +17,7 @@ from web.cycle import student_cycle
 from economy.services import student_stats
 
 
-class Base(TestCase):
+class Base(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.student = make_student()
@@ -169,36 +169,38 @@ class ResubmitTests(Base):
 
 class PageTests(Base):
     def test_button_and_marks(self):
-        self.client.force_login(self.student)
-        url = reverse("mission_detail", args=[self.mission.pk])
-        self.assertContains(self.client.get(url), "Вземи го от магазина")
+        self.as_user(self.student)
+        page = f"missions/{self.mission.pk}/"
+        data = self.get_ok(page)
+        self.assertEqual((data["can_extend"], data["passes"]), (True, 0))  # „Вземи го от магазина“
         self.give_pass()
-        self.assertContains(self.client.get(url), "Използвай „Удължен срок“")
-        page = self.client.post(reverse("mission_extend", args=[self.mission.pk]), follow=True)
-        self.assertContains(page, "Срокът ти вече е до")
-        self.assertContains(page, "за теб:")
-        self.assertContains(self.client.get(reverse("mission_list")), "Удължен срок")
-        self.client.post(url, {"evidence": "Готово"})
-        self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("review_list")), "удължен срок")
-        self.assertContains(self.client.get(url), "удължен срок")
-        self.assertEqual(self.client.post(reverse("mission_extend", args=[self.mission.pk])).status_code, 403)
+        self.assertEqual(self.get_ok(page)["passes"], 1)  # „Използвай „Удължен срок““
+        self.assertIn("Срокът ти вече е до", self.post_ok(page + "extend/")["message"])
+        data = self.get_ok(page)
+        self.assertGreater(data["my_deadline"], data["mission"]["deadline"])  # „за теб: ...“
+        self.assertTrue(self.get_ok("missions/")["missions"][0]["is_extended"])
+        self.post_ok(page + "claim/", {"evidence": "Готово"}, form=True)
+        self.as_user(self.teacher)
+        self.assertTrue(self.get_ok("review/")["claims"][0]["is_extended"])
+        self.assertTrue(self.get_ok(page)["claims"][0]["is_extended"])
+        self.assertEqual(self.post(page + "extend/").status_code, 403)
 
     def test_recently_expired_are_listed_only_with_a_pass(self):
         self.move_deadline(hours=-3)
-        self.client.force_login(self.student)
-        self.assertNotContains(self.client.get(reverse("mission_list")), "Срокът току-що мина")
+        self.as_user(self.student)
+        self.assertEqual(self.get_ok("missions/")["to_extend"], [])
         self.give_pass()
-        self.assertContains(self.client.get(reverse("mission_list")), "Срокът току-що мина")
-        self.assertContains(self.client.get(reverse("mission_detail", args=[self.mission.pk])), "още можеш да го удължиш")
+        self.assertEqual(self.get_ok("missions/")["to_extend"][0]["id"], self.mission.pk)  # „Срокът току-що мина“
+        data = self.get_ok(f"missions/{self.mission.pk}/")
+        self.assertEqual((data["can_claim"], data["can_extend"]), (False, True))  # „още можеш да го удължиш“
 
     def test_buying_says_how_to_use_it(self):
         from economy.models import CoinTransaction
 
         CoinTransaction.objects.create(student=self.student, amount=5, kind="earned", reason="тест")
-        self.client.force_login(self.student)
+        self.as_user(self.student)
         privilege = Privilege.objects.get(code="deadline_pass")
-        self.assertContains(self.client.post(reverse("shop_buy", args=[privilege.pk]), follow=True), "Използва се от страницата")
+        self.assertIn("Използва се от страницата", self.post_ok(f"shop/{privilege.pk}/buy/")["message"])
 
     def test_admin_finds_it_in_the_menu(self):
         from accounts.models import User

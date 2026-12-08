@@ -29,6 +29,6 @@ def admin_subheader(request):
 
 def school_logo_url(request):
     """Логото на училището в администрацията или None – тогава се показва иконата по подразбиране."""
-    from web.context_processors import school
+    from api.app.session import school_info
 
-    return school(request)["school"]["logo_url"]
+    return school_info()["logo_url"]

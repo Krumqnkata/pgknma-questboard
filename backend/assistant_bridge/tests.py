@@ -1,17 +1,17 @@
 """
-Тестове на асистента от страната на Django. Услугата на асистента е заменена
-с подставка (mock), затова тестовете не ползват интернет и езиков модел.
+Тестове на асистента от страната на правилата на сайта (services.py, client.py).
+Езиковият модел е заменен с подставка (mock) или с тестовия модел (llm/providers/fake.py),
+затова тестовете не ползват интернет. Самият разговор с модела е в test_llm.py.
 """
 import re
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-import httpx
 from django.conf import settings
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import app, make_mission, make_student, make_teacher
 from economy.models import GameSettings, Privilege, Purchase
 from missions.services import GameRuleError
 from timetable.importer import import_timetable
@@ -24,36 +24,24 @@ from .services import AssistantError, ask, draft_mission, request_hint
 SAMPLE = Path(settings.BASE_DIR) / "timetable" / "sample" / "razpisanie_primer.csv"
 
 
+@override_settings(LLM_API_KEYS={"claude": "", "gemini": "ключ", "openai": ""})
 class AssistantHealthTests(TestCase):
-    """Индикаторът в admin трябва да казва ясно какво е състоянието на асистента."""
+    """Индикаторът в admin казва дали има ключ за избрания доставчик."""
 
-    @patch("assistant_bridge.client.httpx.get")
-    def test_running_assistant_with_key_for_chosen_provider(self, fake_get):
-        fake_get.return_value = httpx.Response(200, json={"status": "ok",
-                                                          "providers": {"claude": False, "gemini": True}})
+    def test_key_for_chosen_provider(self):
         ok, message = check_assistant_health("gemini")
         self.assertTrue(ok)
         self.assertIn("има API ключ за Google Gemini", message)
 
-    @patch("assistant_bridge.client.httpx.get")
-    def test_missing_key_for_chosen_provider_is_red(self, fake_get):
-        fake_get.return_value = httpx.Response(200, json={"status": "ok", "providers": {"claude": False}})
+    def test_missing_key_for_chosen_provider_is_red(self):
         ok, message = check_assistant_health("claude")
         self.assertFalse(ok)
         self.assertIn("няма API ключ за Anthropic Claude", message)
 
-    @patch("assistant_bridge.client.httpx.get", side_effect=httpx.ConnectError("спрян"))
-    def test_stopped_assistant(self, fake_get):
-        ok, message = check_assistant_health()
-        self.assertFalse(ok)
-        self.assertIn("не отговаря", message)
+    def test_keys_are_never_shown(self):
+        from .client import provider_keys
 
-    @patch("assistant_bridge.client.httpx.get")
-    def test_wrong_token(self, fake_get):
-        fake_get.return_value = httpx.Response(401)
-        ok, message = check_assistant_health()
-        self.assertFalse(ok)
-        self.assertIn("ASSISTANT_TOKEN", message)
+        self.assertEqual(provider_keys(), {"openai": False, "gemini": True, "claude": False})
 
 
 class PseudonymTests(TestCase):
@@ -141,8 +129,10 @@ class HintTests(TestCase):
     @patch("assistant_bridge.client.call", return_value={"hint": "насока"})
     def test_hint_through_the_page(self, fake_call):
         self.client.force_login(self.student)
-        response = self.client.post(reverse("mission_hint", args=[self.mission.pk]), follow=True)
-        self.assertContains(response, "насока")
+        response = self.client.post(app(f"missions/{self.mission.pk}/hint/"), content_type="application/json")
+        self.assertIn("Подсказката е готова", response.json()["message"])
+        hints = self.client.get(app(f"missions/{self.mission.pk}/")).json()["hints"]
+        self.assertEqual([hint["text"] for hint in hints], ["насока"])
         self.assertEqual(Hint.objects.count(), 1)
 
 
@@ -164,18 +154,20 @@ class DraftTests(TestCase):
     def test_draft_page_does_not_publish(self, fake_call):
         fake_call.return_value = self.DRAFT
         self.client.force_login(self.teacher)
-        response = self.client.post(reverse("mission_create"), {"draft_idea": "Помощ за коледния базар"})
-        self.assertContains(response, "Коледен базар")
-        self.assertContains(response, "Прегледайте и редактирайте")
+        response = self.client.post("/api/assistant/mission-draft/", {"idea": "Помощ за коледния базар"},
+                                    content_type="application/json")
+        self.assertEqual(response.json()["title"], "Коледен базар")  # браузърът попълва формата с това
         from missions.models import Mission
         self.assertFalse(Mission.objects.exists())
 
     @patch("assistant_bridge.client.call", side_effect=AssistantUnavailable("Асистентът временно не е достъпен."))
     def test_draft_error_keeps_form_working(self, fake_call):
         self.client.force_login(self.teacher)
-        response = self.client.post(reverse("mission_create"), {"draft_idea": "Помощ за коледния базар"})
-        self.assertContains(response, "Асистентът временно не е достъпен.")
-        self.assertContains(response, "Публикувай")
+        response = self.client.post("/api/assistant/mission-draft/", {"idea": "Помощ за коледния базар"},
+                                    content_type="application/json")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Асистентът временно не е достъпен.", response.json()["detail"])
+        self.assertEqual(self.client.get(app("missions/new/")).status_code, 200)  # формата работи и без асистента
 
     def test_student_cannot_draft(self):
         with self.assertRaises(GameRuleError):
@@ -192,7 +184,7 @@ class AskTests(TestCase):
 
         def fake_call(path, payload):
             sent.append(payload)
-            if path == "/query/plan":
+            if path == "query_plan":
                 # Моделът връща кода на учителя, който е видял във въпроса.
                 code = re.search(r"Учител-\d+", payload["question"]).group()
                 return {"tool": "teacher_schedule", "arguments": {"teacher": code, "day": "понеделник"}}
@@ -234,16 +226,17 @@ class AskTests(TestCase):
 
     def test_chat_page_opens(self):
         self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("assistant")), "assistant-chat.js")
+        self.assertEqual(self.client.get(reverse("assistant")).status_code, 200)
+        self.assertTrue(self.client.get(app("session/")).json()["assistant_enabled"])
 
 
 class EvaluationCommandTests(TestCase):
     """Командата с контролните случаи – с подставка вместо истински модел."""
 
     def fake_call(self, path, payload, model=None):
-        if path == "/hint":
+        if path == "hint":
             return {"hint": "Започни, като прочетеш внимателно условието."}
-        if path == "/mission-draft":
+        if path == "mission_draft":
             return {"title": "Мисия", "description": "Описание", "criteria": "Критерий", "guild": "Техничари", "xp": 40}
         # Справка: връща първата позволена справка – някои случаи ще са „неуспешни“, и това е очаквано.
         return {"tool": payload["tools"][0]["name"], "arguments": {}}
@@ -302,24 +295,26 @@ class ChosenModelTests(TestCase):
         rules.llm_provider, rules.llm_model = "openai", "  gpt-модел "
         self.assertEqual(rules.assistant_model(), {"provider": "openai", "model": "gpt-модел"})
 
-    @patch("assistant_bridge.client.httpx.post")
-    def test_only_the_chosen_model_is_sent(self, fake_post):
+    def test_only_the_chosen_model_is_used(self):
         from . import client
         rules = GameSettings.load()
         rules.llm_provider = "gemini"
         rules.save()
-        fake_post.return_value = httpx.Response(200, json={"hint": "насока", "provider": "gemini"})
-        client.call("/hint", {"mission": {}})
-        body = fake_post.call_args.kwargs["json"]
-        self.assertEqual((body["provider"], body["model"]), ("gemini", "gemini-3.5-flash-lite"))
-        self.assertNotIn("providers", body)
+        mission = {"title": "Мисия", "description": "Описание", "criteria": "Критерий"}
+        make_hint = MagicMock()
+        with patch.dict(client.ACTIONS, {"hint": (client.HintRequest, make_hint)}):
+            client.call("hint", {"mission": mission})
+        request = make_hint.call_args.args[0]
+        self.assertEqual((request.provider, request.model), ("gemini", "gemini-3.5-flash-lite"))
 
-    @patch("assistant_bridge.client.httpx.post")
-    def test_model_error_reaches_the_user(self, fake_post):
+    def test_model_error_reaches_the_user(self):
         from . import client
-        fake_post.return_value = httpx.Response(502, json={"detail": "Моделът „x“ е претоварен в момента."})
-        with self.assertRaisesMessage(AssistantUnavailable, "претоварен"):
-            client.call("/hint", {"mission": {}})
+        from .llm.providers import ProviderError
+        mission = {"title": "Мисия", "description": "Описание", "criteria": "Критерий"}
+        overloaded = MagicMock(side_effect=ProviderError("Моделът „x“ е претоварен в момента."))
+        with patch.dict(client.ACTIONS, {"hint": (client.HintRequest, overloaded)}):
+            with self.assertRaisesMessage(AssistantUnavailable, "претоварен"):
+                client.call("hint", {"mission": mission})
 
 
 class CheckButtonTests(TestCase):
@@ -331,29 +326,29 @@ class CheckButtonTests(TestCase):
         GameSettings.load()
         self.url = reverse("admin:economy_gamesettings_check_assistant", args=[1])
 
-    @patch("assistant_bridge.client.httpx.post")
-    def test_success_message(self, fake_post):
-        fake_post.return_value = httpx.Response(200, json={
-            "ok": True, "provider": "claude", "model": "claude-opus-5-5", "seconds": 1.2, "answer": "Готов съм."})
-        response = self.client.get(self.url, follow=True)
-        self.assertContains(response, "работи – отговори за 1.2 s")
+    def answer(self, **result):
+        from .llm.schemas import CheckResponse
+        return patch("assistant_bridge.client.logic.check_model", return_value=CheckResponse(
+            provider="claude", model="claude-opus-5-5", **result))
 
-    @patch("assistant_bridge.client.httpx.post")
-    def test_error_shows_reason_and_original_text(self, fake_post):
-        fake_post.return_value = httpx.Response(200, json={
-            "ok": False, "provider": "claude", "model": "claude-opus-5-5", "error": "Моделът е претоварен в момента.",
-            "detail": "Overloaded"})
-        response = self.client.get(self.url, follow=True)
+    def test_success_message(self):
+        with self.answer(ok=True, seconds=1.2, answer="Готов съм."):
+            response = self.client.get(self.url, follow=True)
+        self.assertContains(response, "работи. Отговори за 1.2 s")
+
+    def test_error_shows_reason_and_original_text(self):
+        with self.answer(ok=False, error="Моделът е претоварен в момента.", detail="Overloaded"):
+            response = self.client.get(self.url, follow=True)
         self.assertContains(response, "претоварен")
         self.assertContains(response, "Overloaded")
 
-    @patch("assistant_bridge.client.httpx.post", side_effect=httpx.ConnectError("спрян"))
-    def test_stopped_service(self, fake_post):
-        self.assertContains(self.client.get(self.url, follow=True), "не отговаря")
+    @override_settings(LLM_API_KEYS={"claude": "", "gemini": "", "openai": ""})
+    def test_without_key(self):
+        response = self.client.get(self.url, follow=True)
+        self.assertContains(response, "липсва API ключ за")
 
     def test_settings_page_has_the_button(self):
-        with patch("assistant_bridge.client.httpx.get", side_effect=httpx.ConnectError("спрян")):
-            response = self.client.get(reverse("admin:economy_gamesettings_change", args=[1]))
+        response = self.client.get(reverse("admin:economy_gamesettings_change", args=[1]))
         self.assertContains(response, "Провери асистента")
 
 

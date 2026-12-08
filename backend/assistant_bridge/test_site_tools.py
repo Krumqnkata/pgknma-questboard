@@ -97,7 +97,7 @@ class ConversationTests(TestCase):
 
     def fake(self, path, payload):
         self.sent.append(payload)
-        if path == "/query/plan":
+        if path == "query_plan":
             return {"tool": "open_missions", "arguments": {"guild": "", "kind": ""}}
         return {"answer": "Избери „Карта на двора“."}
 
@@ -139,15 +139,16 @@ class TeamDraftTests(TestCase):
         self.client.force_login(teacher)
         with patch("assistant_bridge.client.call", return_value=self.DRAFT) as call:
             draft = draft_mission(teacher, "Училищен подкаст")
-            page = self.client.post(reverse("mission_create"), {"draft_idea": "Училищен подкаст"})
+            response = self.client.post("/api/assistant/mission-draft/", {"idea": "Училищен подкаст"},
+                                        content_type="application/json")
         badge = Badge.objects.get(name="Екипен дух")
         self.assertEqual((draft["is_group"], draft["team_max"], draft["reward_badge"]), (True, 5, badge.pk))
         sent = [item["name"] for item in call.call_args.args[1]["badges"]]
         self.assertIn("Екипен дух", sent)
         self.assertNotIn("Звезда на седмицата", sent)  # ръчна значка
-        form = page.context["form"]
-        self.assertTrue(form["is_group"].value())
-        self.assertEqual(form["reward_badge"].value(), badge.pk)
+        sent_to_form = response.json()
+        self.assertTrue(sent_to_form["is_group"])
+        self.assertEqual(sent_to_form["reward_badge"], badge.pk)
 
     def test_unknown_badge_is_ignored(self):
         with patch("assistant_bridge.client.call", return_value={**self.DRAFT, "badge": "Измислена"}):

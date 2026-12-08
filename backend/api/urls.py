@@ -24,6 +24,8 @@ urlpatterns = [
     path("assistant/ask/", views.AssistantAskView.as_view(), name="api-assistant-ask"),
     path("assistant/mission-draft/", views.MissionDraftView.as_view(), name="api-mission-draft"),
     path("reports/<str:report>/", views.ReportView.as_view(), name="api-report"),
+    # API за уеб приложението (React): данните и действията на всяка страница (api/app/)
+    path("app/", include("api.app.urls")),
     path("", include(router.urls)),
     # Автоматична документация на API-то
     path("schema/", SpectacularAPIView.as_view(), name="api-schema"),

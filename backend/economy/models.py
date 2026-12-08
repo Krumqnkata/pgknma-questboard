@@ -120,6 +120,18 @@ class GameSettings(models.Model):
         help_text="Показва се в условията за ползване и политиката за поверителност.",
     )
 
+    # --- Блогът на училището (web/blog.py) ---
+    blog_url = models.URLField(
+        "адрес на блога", blank=True, default="https://pgknma.space/",
+        help_text="Questboard чете оттук новините (/api/posts/), събитията (/api/events/) и песните за звънеца "
+                  "(/api/approved-songs/) и ги показва на началните страници. Празно: без блог.",
+    )
+    blog_news = models.PositiveSmallIntegerField(
+        "колко новини да се показват", default=4, help_text="0: без новини.",
+    )
+    blog_events = models.BooleanField("показвай предстоящите събития", default=True)
+    blog_songs = models.BooleanField("показвай песните за звънеца", default=True)
+
     # --- Бонус XP от учител (без мисия) ---
     bonus_max_xp = models.PositiveIntegerField(
         "бонус XP наведнъж (най-много)", default=50,

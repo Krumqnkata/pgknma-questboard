@@ -24,6 +24,7 @@ class GameSettingsAdmin(ModelAdmin):
             "assistant_status", "assistant_enabled", "llm_provider", "llm_model", "assistant_daily_limit",
         ]}),
         ("Училище", {"fields": ["school_name", "school_logo", "contact_email"]}),
+        ("Блог на училището", {"fields": ["blog_url", "blog_news", "blog_events", "blog_songs"]}),
         ("Бонус XP от учител", {"fields": ["bonus_max_xp", "bonus_weekly_xp", "undo_days"]}),
         ("Доказателства", {"fields": ["evidence_max_files", "evidence_max_mb"]}),
         ("Псевдоними", {"fields": ["nickname_change_days", "banned_words"]}),
@@ -33,9 +34,9 @@ class GameSettingsAdmin(ModelAdmin):
     readonly_fields = ["assistant_status", "updated_at"]
     actions_detail = ["check_assistant"]
 
-    @admin.display(description="състояние на услугата")
+    @admin.display(description="ключ за модела")
     def assistant_status(self, obj):
-        """Пита услугата на асистента дали работи и има ли ключ за избрания доставчик."""
+        """Има ли в .env API ключ за избрания доставчик. Дали моделът отговаря, казва „Провери асистента“."""
         ok, message = check_assistant_health(obj.llm_provider if obj else None)
         color = "#1a7f37" if ok else "#cf222e"
         return format_html('<strong style="color:{}">● {}</strong>', color, message)

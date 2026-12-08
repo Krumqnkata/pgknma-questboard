@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Guild, User
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from badges.models import Badge, StudentBadge
 from badges.services import award_badges, progress_for
 from economy.awards import recent_awards
@@ -34,7 +34,7 @@ def office_file(name="Доклад.docx", part="word/document.xml", extra=()):
     return SimpleUploadedFile(name, buffer.getvalue())
 
 
-class Base(TestCase):
+class Base(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.deputy = make_teacher("zamestnik@example.com")
@@ -128,16 +128,18 @@ class TeamTests(Base):
                 self.mission.clean()
 
     def test_pages(self):
-        self.client.force_login(self.captain)
-        url = reverse("mission_detail", args=[self.mission.pk])
-        self.assertContains(self.client.get(url), 'name="teammates"')
-        response = self.client.post(url, {"evidence": "Мой текст", "teammates": "Никой"})
-        self.assertContains(response, "Няма ученик с псевдоним")
-        self.assertContains(response, "Мой текст")  # написаното не се губи
-        self.client.post(url, {"evidence": "Готово", "teammates": "Комета"})
-        self.client.force_login(self.mate)
-        self.assertContains(self.client.get(url), "Напусни отбора")
-        self.client.post(reverse("team_leave", args=[self.mission.pk]))
+        self.as_user(self.captain)
+        page = f"missions/{self.mission.pk}/"
+        fields = [field["name"] for field in self.get_ok(page)["claim_form"]["fields"]]
+        self.assertIn("teammates", fields)
+        self.post_fails(page + "claim/", {"evidence": "Мой текст", "teammates": "Никой"}, form=True,
+                        text="Няма ученик с псевдоним")
+        self.post_ok(page + "claim/", {"evidence": "Готово", "teammates": "Комета"}, form=True)
+        self.as_user(self.mate)
+        data = self.get_ok(page)
+        self.assertEqual(data["claim"]["captain"], "Феникс")  # браузърът показва „Напусни отбора“
+        self.assertEqual([member["nickname"] for member in data["team"]], ["Феникс", "Комета"])
+        self.post_ok(page + "leave-team/")
         self.assertFalse(Claim.objects.filter(student=self.mate).exists())
 
     def test_teammate_sees_the_captain_file_but_others_do_not(self):
@@ -172,11 +174,10 @@ class ReviewerTests(Base):
 
     def test_deputy_sees_but_does_not_edit(self):
         self.mission.reviewers.add(self.deputy)
-        self.client.force_login(self.deputy)
-        page = self.client.get(reverse("mission_detail", args=[self.mission.pk]))
-        self.assertNotContains(page, reverse("mission_edit", args=[self.mission.pk]))
-        self.assertEqual(self.client.get(reverse("mission_edit", args=[self.mission.pk])).status_code, 404)
-        self.assertContains(self.client.get(reverse("mission_list")), "заместник на")
+        self.as_user(self.deputy)
+        self.assertFalse(self.get_ok(f"missions/{self.mission.pk}/")["is_author"])  # без бутон „Редактирай“
+        self.assertEqual(self.client.get(app(f"missions/{self.mission.pk}/edit/")).status_code, 404)
+        self.assertEqual(self.get_ok("missions/")["missions"][0]["author"], "Учител")  # „заместник на Учител“
         self.assertEqual(self.client.patch(f"/api/missions/{self.mission.pk}/", {"title": "Друго"},
                                            content_type="application/json").status_code, 404)
 
@@ -191,7 +192,7 @@ class ReviewerTests(Base):
         data = {"title": "Нова", "description": "Описание", "criteria": "Критерий", "xp": 30, "deadline": deadline,
                 "guild": Guild.objects.first().pk, "reviewers": [self.deputy.pk], "hints_allowed": "on"}
         with tempfile.TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
-            self.client.post(reverse("mission_create"), {**data, "files": [office_file("Указания.docx")]})
+            self.post_ok("missions/new/", {**data, "files": [office_file("Указания.docx")]}, form=True)
             mission = self.teacher.created_missions.get(title="Нова")
             self.assertEqual(list(mission.reviewers.all()), [self.deputy])
             record = mission.files.get()
@@ -201,11 +202,12 @@ class ReviewerTests(Base):
             response.close()
             self.client.force_login(self.teacher)
             with self.captureOnCommitCallbacks(execute=True):
-                self.client.post(reverse("mission_edit", args=[mission.pk]), {
-                    **data, "is_active": "on", "remove_files": [record.pk]})
+                self.post_ok(f"missions/{mission.pk}/edit/", {**data, "is_active": "on", "remove_files": [record.pk]},
+                             form=True)
             self.assertFalse(MissionFile.objects.exists())
-        self.assertNotIn(self.teacher, self.client.get(
-            reverse("mission_create")).context["form"].fields["reviewers"].queryset)
+        reviewers = next(field for field in self.get_ok("missions/new/")["form"]["fields"] if field["name"] == "reviewers")
+        self.assertNotIn(str(self.teacher.pk), [choice["value"] for choice in reviewers["choices"]])
+        self.assertIn(str(self.deputy.pk), [choice["value"] for choice in reviewers["choices"]])
 
 
 class MissionRewardTests(Base):
@@ -237,7 +239,7 @@ class MissionRewardTests(Base):
         with self.assertRaises(GameRuleError):
             buy_privilege(self.captain, self.title)
         self.client.force_login(self.captain)
-        self.assertNotContains(self.client.get(reverse("shop")), "Откривател")
+        self.assertNotContains(self.client.get(app("shop/")), "Откривател")
 
     def test_stock_is_not_exceeded(self):
         ticket = Privilege.objects.create(code="ticket", kind=Privilege.Kind.SPONSOR, name="Билет", price=5, stock=1,
@@ -254,10 +256,10 @@ class MissionRewardTests(Base):
         awards = recent_awards(20)
         self.assertEqual({award.kind for award in awards}, {"значка", "бонус", "награда"})
         self.assertIn("+10 XP", [award.text for award in awards])
-        self.client.force_login(self.captain)
-        page = self.client.get(reverse("home"))
-        self.assertContains(page, "Последни награди в училище")
-        self.assertNotContains(page, "Помощ")  # причината за чужд бонус не се показва
+        self.as_user(self.captain)
+        response = self.client.get(app("home/"))
+        self.assertEqual({award["kind"] for award in response.json()["awards"]}, {"значка", "бонус", "награда"})
+        self.assertNotContains(response, "Помощ")  # причината за чужд бонус не се показва
 
 
 class ShopTests(Base):
@@ -270,10 +272,12 @@ class ShopTests(Base):
         self.assertIn(purchase, unused_purchases(self.teacher))
         with self.assertRaises(GameRuleError):
             buy_privilege(self.mate, ticket)
-        self.client.force_login(self.mate)
-        self.assertContains(self.client.get(reverse("shop")), "Изчерпана")
-        self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("purchase_list")), "Отбележи като предадена")
+        self.as_user(self.mate)
+        item = self.get_ok("shop/")["sponsor_rewards"][0]
+        self.assertTrue(item["sold_out"])  # бутонът казва „Изчерпана“
+        self.assertEqual((item["left"], item["stock"]), (0, 1))
+        self.as_user(self.teacher)
+        self.assertTrue(self.get_ok("purchases/")["purchases"][0]["is_sponsor"])  # „Отбележи като предадена“
 
     def test_cosmetics_unlock_with_the_level(self):
         item = Privilege.objects.get(code="title_strategist")
@@ -281,8 +285,9 @@ class ShopTests(Base):
         self.give_coins(self.captain, 20)
         with self.assertRaises(GameRuleError):
             buy_privilege(self.captain, item)
-        self.client.force_login(self.captain)
-        self.assertContains(self.client.get(reverse("shop")), "Отключва се на ниво 3")
+        self.as_user(self.captain)
+        shown = next(entry for entry in self.get_ok("shop/")["cosmetics"] if entry["id"] == item.pk)
+        self.assertEqual((shown["unlocked"], shown["min_level"]), (False, 3))  # „Отключва се на ниво 3“
         XPTransaction.objects.create(student=self.captain, amount=250, reason="тест")
         buy_privilege(self.captain, item)
         self.assertIn(item, owned_cosmetics(self.captain))
@@ -292,18 +297,18 @@ class ShopTests(Base):
                                           sponsor=Sponsor.objects.create(name="Театър"), responsible=self.teacher)
         purchase = Purchase.objects.create(student=self.captain, privilege=ticket, price_paid=5)
         other = make_teacher("other-teacher@example.com")
-        self.client.force_login(other)
-        self.assertNotContains(self.client.get(reverse("purchase_list")), "Билет")
-        self.client.post(reverse("purchase_use", args=[purchase.pk]))
+        self.as_user(other)
+        self.assertEqual(self.get_ok("purchases/")["purchases"], [])
+        self.post_fails(f"purchases/{purchase.pk}/use/")
         purchase.refresh_from_db()
         self.assertFalse(purchase.is_used)
-        self.client.force_login(self.captain)
-        self.assertContains(self.client.get(reverse("shop")), "Предава: " + self.teacher.get_full_name())
+        self.as_user(self.captain)
+        self.assertEqual(self.get_ok("shop/")["sponsor_rewards"][0]["handed_over_by"], self.teacher.get_full_name())
         self.teacher.is_active = False  # отговорникът е напуснал: предава всеки учител
         self.teacher.save()
-        self.client.force_login(other)
-        self.assertContains(self.client.get(reverse("purchase_list")), "Билет")
-        self.client.post(reverse("purchase_use", args=[purchase.pk]))
+        self.as_user(other)
+        self.assertEqual(self.get_ok("purchases/")["purchases"][0]["name"], "Билет")
+        self.post_ok(f"purchases/{purchase.pk}/use/")
         purchase.refresh_from_db()
         self.assertTrue(purchase.is_used)
 
@@ -388,23 +393,21 @@ class SystemCheckTests(Base):
 
 
 class WidgetTests(Base):
-    def test_assistant_popup_and_cookie_note(self):
-        self.assertContains(self.client.get(reverse("login")), "data-cookie-note")
-        self.assertNotContains(self.client.get(reverse("login")), "assistant-popup")
-        self.client.force_login(self.captain)
-        self.assertContains(self.client.get(reverse("shop")), 'id="assistant-popup"')
-        self.assertNotContains(self.client.get(reverse("assistant")), 'id="assistant-popup"')
+    """Бутонът за асистента и съобщението за бисквитките са в уеб приложението (Layout.jsx), според сесията."""
 
-    def test_popup_is_hidden_when_the_assistant_is_off(self):
+    def test_assistant_is_offered_only_when_on(self):
         from economy.models import GameSettings
 
+        self.as_user(self.captain)
+        self.assertTrue(self.get_ok("session/")["assistant_enabled"])
         rules = GameSettings.load()
         rules.assistant_enabled = False
         rules.save()
-        self.client.force_login(self.captain)
-        self.assertNotContains(self.client.get(reverse("shop")), "assistant-popup")
+        self.assertFalse(self.get_ok("session/")["assistant_enabled"])
 
     def test_privacy_page_describes_the_cookies(self):
-        page = self.client.get(reverse("privacy"))
-        for text in ('id="cookies"', "csrftoken", "отборът му при отборна мисия"):
-            self.assertContains(page, text)
+        response = self.client.get(app("pages/privacy/"))
+        anchors = [block["id"] for block in response.json()["blocks"] if block["type"] == "h2"]
+        self.assertIn("cookies", anchors)  # връзката „Подробности“ от съобщението води тук
+        for text in ("csrftoken", "отборът му при отборна мисия"):
+            self.assertContains(response, text)

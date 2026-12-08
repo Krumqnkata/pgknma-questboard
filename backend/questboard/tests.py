@@ -48,9 +48,9 @@ class StaticFilesWithoutCollectstaticTests(TestCase):
                 "staticfiles": {"BACKEND": "questboard.storage.ForgivingManifestStorage"},
             },
         ):
-            response = self.client.get("/")
-            self.assertEqual(response.status_code, 200)
-            self.assertContains(response, "/static/css/style.css")  # обикновеният адрес, без уникално име
+            response = self.client.get("/nyama-takava-stranica/")  # страница от шаблон с {% static %}
+            self.assertEqual(response.status_code, 404)
+            self.assertContains(response, "/static/icons/favicon.svg", status_code=404)  # без уникално име
 
 
 class DashboardTests(TestCase):

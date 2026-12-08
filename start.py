@@ -4,17 +4,13 @@
     python start.py               # за разработка (сървърът се рестартира при промяна на кода)
     python start.py --production  # за публикуване (waitress, подготвени статични файлове)
 
-Стартира две отделни програми:
-  1. основното API и страниците (Django)
-  2. услугата на асистента (FastAPI)
-
-Портовете се четат от .env. Спиране – с Ctrl+C.
-Ако асистентът спре, платформата продължава да работи без него.
+Всичко е една програма (Django): API-то, администрацията, уеб приложението
+(готовите файлове в backend/static/app/) и асистентът (backend/assistant_bridge/).
+Портът се чете от .env. Спиране: Ctrl+C.
 """
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -76,16 +72,6 @@ def start_django():
     return subprocess.Popen(command, cwd=ROOT / "backend")
 
 
-def start_assistant():
-    # Асистентът слуша само на 127.0.0.1 – отвън не може да се стигне до него.
-    port = os.getenv("ASSISTANT_PORT", "8001")
-    print(f"→ Асистент:    http://127.0.0.1:{port}  (достъпен само за Django)")
-    return subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", port],
-        cwd=ROOT / "assistant_service",
-    )
-
-
 def stop(process):
     """Спира програма заедно с дъщерните ѝ процеси."""
     if process.poll() is not None:
@@ -108,28 +94,22 @@ def main():
     if PRODUCTION:
         prepare_production()
     django = start_django()
-    assistant = start_assistant()
-    assistant_reported = False
-    print("Спиране: Ctrl+C\n")
+    print("Спиране: Ctrl+C
+")
 
     crashed = False
     try:
-        while True:
-            if django.poll() is not None:
-                print("\nОсновното API спря – спирам и асистента.")
-                crashed = True
-                break
-            if assistant.poll() is not None and not assistant_reported:
-                print("\nВНИМАНИЕ: асистентът спря. Платформата продължава да работи без него.")
-                assistant_reported = True
-            time.sleep(1)
+        crashed = django.wait() != 0
+        if crashed:
+            print("
+Questboard спря с грешка.")
     except KeyboardInterrupt:
-        print("\nСпирам системата...")
+        print("
+Спирам системата...")
     finally:
         stop(django)
-        stop(assistant)
     if crashed:
-        # Код за грешка – така systemd (Restart=on-failure) пуска системата отново.
+        # Код за грешка: така systemd (Restart=on-failure) пуска системата отново.
         sys.exit(1)
 
 

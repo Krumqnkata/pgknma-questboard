@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="bg">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Questboard</title>
+    <meta name="description" content="Questboard: училищна платформа с мисии, точки и асистент.">
+    <!-- Може да се инсталира на телефона като приложение (backend/web/views/app.py) -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#18211e" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="/static/icons/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+    <!-- Шрифтът е на нашия сървър (без заявки към Google), с българските форми на буквите -->
+    <link rel="preload" href="/static/fonts/SofiaSans-wght.woff2" as="font" type="font/woff2" crossorigin>
+    <!-- Темата (светла или тъмна) се избира още преди страницата да се покаже, за да няма премигване -->
+    <script>
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem("qb-theme"); } catch (e) {}
+        if (theme !== "light" && theme !== "dark") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+    <script type="module" crossorigin src="/static/app/assets/index-CfnS1dfX.js"></script>
+    <link rel="stylesheet" crossorigin href="/static/app/assets/index-BXgop7zj.css">
+  </head>
+  <body>
+    <noscript>Questboard има нужда от JavaScript. Включете го в браузъра и презаредете страницата.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

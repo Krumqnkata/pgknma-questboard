@@ -2,22 +2,21 @@
 import json
 from datetime import timedelta
 
-from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Guild, User
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
+from api.app.common import avatar
 from badges.models import StudentBadge
 from economy.models import CoinTransaction, GameSettings, Privilege
 from economy.services import approve_claim, buy_privilege, streak_weeks, unused_purchases, wear
 from missions.models import Claim
 from missions.services import GameRuleError, submit_claim
 
-from .avatars import avatar_html, cells_for
-from .templatetags.questboard import difficulty, time_left
+from .avatars import cells_for
 
 
 def give_coins(student, amount):
@@ -29,7 +28,7 @@ def complete(teacher, student, xp=20, title="Мисия"):
                          teacher)
 
 
-class AvatarTests(TestCase):
+class AvatarTests(AppClientMixin, TestCase):
     def setUp(self):
         self.student = make_student()
 
@@ -45,44 +44,53 @@ class AvatarTests(TestCase):
             patterns.add(tuple(cells_for(self.student)))
         self.assertTrue(any(pattern != tuple(before) for pattern in patterns))
 
-    def test_html_has_guild_color_and_frame(self):
-        html = avatar_html(self.student, 40, "gold")
-        self.assertIn("guild-techies", html)
-        self.assertIn("frame-gold", html)
-        self.assertIn("--avatar-size:40px", html)
+    def test_avatar_has_guild_color_and_frame(self):
+        data = avatar(self.student, "gold")
+        self.assertEqual(data["guild"], "techies")
+        self.assertEqual(data["frame"], "gold")
+        self.assertEqual(data["cells"], cells_for(self.student))
 
     def test_profile_button_changes_pattern(self):
-        self.client.force_login(self.student)
-        self.client.post(reverse("profile"), {"action": "avatar"})
+        self.as_user(self.student)
+        self.post_ok("profile/look/", {"action": "avatar"})
         self.student.refresh_from_db()
         self.assertEqual(self.student.avatar_seed, 1)
 
 
-class GuildAccentTests(TestCase):
+class GuildAccentTests(AppClientMixin, TestCase):
+    """Цветът на сайта: на основната гилдия на ученика или на учителите (frontend/src/styles/tokens.css)."""
+
+    def theme(self):
+        user = self.get_ok("session/")["user"]
+        return user["theme"] if user else ""
+
     def test_student_pages_use_guild_color(self):
-        self.client.force_login(make_student(guild_name="Артисти"))
-        self.assertContains(self.client.get(reverse("home")), '<html lang="bg" data-kit="clean" class="themed accent-artists">')
+        self.as_user(make_student(guild_name="Артисти"))
+        self.assertEqual(self.theme(), "artists")
 
     def test_teachers_have_their_own_theme(self):
-        self.client.force_login(make_teacher())
-        self.assertContains(self.client.get(reverse("review_list")), '<html lang="bg" data-kit="clean" class="themed accent-teacher">')
+        self.as_user(make_teacher())
+        self.assertEqual(self.theme(), "teacher")
 
     def test_student_without_a_guild_and_guests_have_no_theme(self):
         student = make_student()
         student.guild = None
         student.save()
-        self.assertContains(self.client.get(reverse("login")), '<html lang="bg" data-kit="clean">')
-        self.client.force_login(student)
-        self.assertContains(self.client.get(reverse("home")), '<html lang="bg" data-kit="clean">')
+        self.assertEqual(self.theme(), "")
+        self.as_user(student)
+        self.assertEqual(self.theme(), "")
 
-    def test_every_guild_has_both_themes(self):
-        for name in ("css/themes.css", "css/gamer.css"):
-            css = open(finders.find(name), encoding="utf-8").read()
-            for code in [*Guild.Code.values, "teacher", "admin"]:
-                self.assertIn(f".accent-{code} {{", css)
+    def test_every_guild_has_a_color(self):
+        from django.conf import settings
+
+        css = (settings.BASE_DIR.parent / "frontend" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
+        for code in [*Guild.Code.values, "teacher"]:
+            self.assertIn(f'[data-accent="{code}"]', css)
+            self.assertIn(f"--{code}:", css)      # наситеният цвят
+            self.assertIn(f"--{code}-bg:", css)   # светлият фон
 
 
-class CosmeticShopTests(TestCase):
+class CosmeticShopTests(AppClientMixin, TestCase):
     def setUp(self):
         self.student = make_student()
         give_coins(self.student, 20)
@@ -115,28 +123,30 @@ class CosmeticShopTests(TestCase):
 
     def test_profile_choices(self):
         buy_privilege(self.student, self.title)
-        self.client.force_login(self.student)
-        self.client.post(reverse("profile"), {"action": "title", "title": ""})
+        self.as_user(self.student)
+        self.assertEqual(self.get_ok("profile/")["titles"], [{"id": self.title.pk, "name": self.title.name}])
+        self.post_ok("profile/look/", {"action": "title", "id": ""})
         self.student.refresh_from_db()
         self.assertIsNone(self.student.shown_title)
-        self.client.post(reverse("profile"), {"action": "title", "title": self.title.pk})
+        self.post_ok("profile/look/", {"action": "title", "id": self.title.pk})
         self.student.refresh_from_db()
         self.assertEqual(self.student.shown_title, self.title)
 
     def test_shop_page_sections(self):
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("shop"))
-        self.assertContains(response, "За профила")
-        self.assertContains(response, "Златна рамка")
-        self.assertContains(response, "frame-gold")  # преглед на рамката
+        self.as_user(self.student)
+        data = self.get_ok("shop/")
+        frame = next(item for item in data["cosmetics"] if item["name"] == "Златна рамка")
+        self.assertEqual(frame["frame"], "gold")  # за прегледа на рамката
+        self.assertTrue(frame["unlocked"])
 
     def test_title_is_shown_in_leaderboard(self):
         buy_privilege(self.student, self.title)
-        self.client.force_login(make_teacher())
-        self.assertContains(self.client.get(reverse("leaderboard")), '<span class="player-title">Легенда</span>', html=True)
+        self.as_user(make_teacher())
+        rows = self.get_ok("leaderboard/?period=all")["students"]
+        self.assertEqual(rows[0]["title"], "Легенда")
 
 
-class StreakTests(TestCase):
+class StreakTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher, self.student = make_teacher(), make_student()
 
@@ -166,11 +176,11 @@ class StreakTests(TestCase):
             self.approve_weeks_ago(weeks)
         complete(self.teacher, self.student, title="Тази седмица")  # третата седмица → значка
         self.assertTrue(StudentBadge.objects.filter(student=self.student, badge__name="Три седмици подред").exists())
-        self.client.force_login(self.student)
-        self.assertContains(self.client.get(reverse("home")), "3 седмици подред")
+        self.as_user(self.student)
+        self.assertEqual(self.get_ok("home/")["stats"]["streak"], 3)
 
 
-class WeeklyLeaderboardTests(TestCase):
+class WeeklyLeaderboardTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.old = make_student("star@example.com", nickname="Звезда")
@@ -180,9 +190,9 @@ class WeeklyLeaderboardTests(TestCase):
         complete(self.teacher, self.new, xp=30, title="Нова")
 
     def names(self, period):
-        self.client.force_login(self.teacher)
-        response = self.client.get(reverse("leaderboard"), {"period": period})
-        return [row.name for row in response.context["student_rows"]], response
+        self.as_user(self.teacher)
+        data = self.get_ok(f"leaderboard/?period={period}")
+        return [row["name"] for row in data["students"]], data
 
     def test_week_counts_only_this_week(self):
         names, _ = self.names("week")
@@ -192,20 +202,21 @@ class WeeklyLeaderboardTests(TestCase):
 
     def test_movement_since_the_start_of_the_week(self):
         complete(self.teacher, self.new, xp=90, title="Още една")  # Новак: 120 > 90
-        _, response = self.names("all")
-        rows = {row.name: row for row in response.context["student_rows"]}
-        self.assertEqual((rows["Новак"].rank, rows["Новак"].movement), (1, 1))
-        self.assertEqual(rows["Звезда"].movement, -1)
-        self.assertContains(response, "▲1")
+        _, data = self.names("all")
+        rows = {row["name"]: row for row in data["students"]}
+        self.assertEqual((rows["Новак"]["rank"], rows["Новак"]["movement"]), (1, 1))
+        self.assertEqual(rows["Звезда"]["movement"], -1)
 
     def test_my_row_is_shown_even_outside_the_top_50(self):
         for number in range(50):
             student = make_student(f"s{number}@example.com", nickname=f"Ученик{number}")
             complete(self.teacher, student, xp=95, title=f"М{number}")
-        me = make_student("me@example.com", nickname="Аз")
-        self.client.force_login(me)
-        response = self.client.get(reverse("leaderboard"))
-        self.assertEqual(response.context["my_row"].name, "Аз")
+        self.as_user(make_student("me@example.com", nickname="Аз"))
+        data = self.get_ok("leaderboard/?period=all")
+        self.assertEqual(len(data["students"]), 10)
+        self.assertEqual(data["my_row"]["name"], "Аз")
+        self.assertTrue(data["my_row"]["is_me"])
+        self.assertEqual(len(self.get_ok("leaderboard/?top=100")["students"]), 53)  # 50 + Звезда, Новак и Аз
 
     def test_api_period(self):
         self.client.force_login(self.teacher)
@@ -214,38 +225,31 @@ class WeeklyLeaderboardTests(TestCase):
         self.assertIn("movement", data["students"][0])
 
 
-class MissionCardTests(TestCase):
-    def test_difficulty_by_xp(self):
-        self.assertEqual([difficulty(xp, 90)["name"] for xp in (20, 50, 90)], ["Лесна", "Средна", "Трудна"])
-
-    def test_time_left(self):
-        now = timezone.now()
-        self.assertEqual(time_left(now + timedelta(hours=5)), "последен ден")
-        self.assertEqual(time_left(now + timedelta(hours=30)), "остават 2 дни")
+class MissionCardTests(AppClientMixin, TestCase):
+    """Трудността и „остават N дни“ се изчисляват в браузъра (frontend/src/format.js); тук са данните за тях."""
 
     def test_cards_show_tags_and_how_many_did_it(self):
         teacher, student = make_teacher(), make_student()
         mission = make_mission(teacher, title="Скоро изтича", xp=90, days=1)
         other = make_student("drug@example.com", nickname="Друг")
         approve_claim(submit_claim(other, mission, "Готово, ето доказателството."), teacher)
-        self.client.force_login(student)
-        response = self.client.get(reverse("mission_list"))
-        self.assertContains(response, "tier-hard")
-        self.assertContains(response, "Нова")
-        self.assertContains(response, "последен ден")
-        self.assertContains(response, "изпълнили я 1")
+        self.as_user(student)
+        data = self.get_ok("missions/")
+        card = data["missions"][0]
+        self.assertEqual((card["xp"], data["max_xp"]), (90, 100))  # 90 от 100: трудна, златна карта
+        self.assertEqual(card["done_count"], 1)
+        self.assertIsNone(card["claim"])
+        self.assertTrue(card["created_at"] and card["deadline"])
 
 
-class CelebrationTests(TestCase):
+class CelebrationTests(AppClientMixin, TestCase):
     def test_level_up_is_celebrated_once(self):
         teacher, student = make_teacher(), make_student()
         complete(teacher, student, xp=100)  # ниво 2 и значка „Първа мисия“
-        self.client.force_login(student)
-        first = self.client.get(reverse("home"))
-        self.assertContains(first, 'id="celebrate"')
-        self.assertContains(first, "Мина на ниво 2")
-        self.assertContains(first, "celebrate.js")
-        self.assertNotContains(self.client.get(reverse("home")), 'id="celebrate"')
+        self.as_user(student)
+        first = self.get_ok("home/")["celebrations"]
+        self.assertTrue(any("Мина на ниво 2" in item["text"] for item in first))
+        self.assertEqual(self.get_ok("home/")["celebrations"], [])
 
 
 class AppTests(TestCase):
@@ -265,17 +269,15 @@ class AppTests(TestCase):
     def test_favicon_everywhere(self):
         self.assertRedirects(self.client.get("/favicon.ico"), "/static/icons/favicon.ico",
                              status_code=301, fetch_redirect_response=False)
-        page = self.client.get(reverse("home"))
+        page = self.client.get(reverse("home"))  # страницата на уеб приложението (static/app/index.html)
         self.assertContains(page, "icons/favicon.svg")
         self.assertContains(page, "icons/favicon.ico")
         self.client.force_login(User.objects.create_superuser("a@example.com", "TaynaParola123"))
         self.assertContains(self.client.get("/admin/"), "icons/favicon.svg")
 
-    def test_student_has_bottom_menu(self):
+    def test_app_can_be_installed(self):
         self.client.force_login(make_student())
-        response = self.client.get(reverse("home"))
-        self.assertContains(response, 'class="tabbar"')
-        self.assertContains(response, 'rel="manifest"')
+        self.assertContains(self.client.get(reverse("home")), 'rel="manifest"')
 
 
 class LogoPreviewTests(TestCase):

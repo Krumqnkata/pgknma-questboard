@@ -64,9 +64,9 @@ class _Logged:
         self.entry.save()
 
 
-def _call(log, path, payload):
+def _call(log, action, payload):
     try:
-        return client.call(path, payload)
+        return client.call(action, payload)
     except client.AssistantUnavailable as error:
         log.finish(False, error)
         raise AssistantError(str(error))
@@ -95,7 +95,7 @@ def request_hint(student, mission):
 
     log = _Logged(student, AssistantLog.Kind.HINT, mission)
     # Към модела отиват само текстовете на мисията – без данни за ученика.
-    answer = _call(log, "/hint", {"mission": {
+    answer = _call(log, "hint", {"mission": {
         "title": mission.title, "description": mission.description, "criteria": mission.criteria,
     }})
 
@@ -126,7 +126,7 @@ def draft_mission(teacher, idea):
     log = _Logged(teacher, AssistantLog.Kind.MISSION_DRAFT)
     guilds = list(Guild.objects.all())
     badges = list(Badge.objects.filter(rule=Badge.Rule.MISSION, is_active=True))
-    draft = _call(log, "/mission-draft", {
+    draft = _call(log, "mission_draft", {
         "idea": idea[:1000],
         "guilds": [{"name": g.name, "description": g.description} for g in guilds],
         "max_xp": GameSettings.load().max_xp_per_mission,
@@ -183,7 +183,7 @@ def ask(user, question, history=()):
     hidden_history = _clean_history(history, codes)
     current = queries.now_slot()
 
-    plan = _call(log, "/query/plan", {
+    plan = _call(log, "query_plan", {
         "question": hidden_question,
         "history": hidden_history,
         "tools": tools_for(user),
@@ -206,7 +206,7 @@ def ask(user, question, history=()):
         log.finish(True)
         return Answer(text=str(error), tool=plan["tool"])
 
-    result = _call(log, "/query/answer", {"question": hidden_question, "tool": plan["tool"],
+    result = _call(log, "query_answer", {"question": hidden_question, "tool": plan["tool"],
                                          "data": codes.hide_data(found.data), "history": hidden_history})
     log.finish(True, provider=result.get("provider", ""))
     text = codes.reveal(result["answer"])
@@ -226,7 +226,7 @@ def explain_problems(admin, problems):
         raise GameRuleError("Няма намерени проблеми.")
     _check_available(admin)
     log = _Logged(admin, AssistantLog.Kind.DIAGNOSE)
-    result = _call(log, "/diagnose", {"problems": [
+    result = _call(log, "diagnose", {"problems": [
         {"title": item.title, "count": item.count, "advice": item.advice, "fix": item.fix_label}
         for item in problems
     ]})
@@ -243,7 +243,7 @@ def draft_questions(teacher, test, topic, count):
     _check_available(teacher)
     log = _Logged(teacher, AssistantLog.Kind.QUIZ_DRAFT)
     codes = TeacherCodes(queries.teacher_names())
-    result = _call(log, "/quiz-draft", {
+    result = _call(log, "quiz_draft", {
         "topic": codes.hide(topic)[:300], "guild": test.guild.name, "guild_description": test.guild.description[:300],
         "count": count, "seconds": test.seconds,
     })

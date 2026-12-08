@@ -5,12 +5,11 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.test import TestCase
-from django.urls import reverse
 from django.utils import timezone
 
 from accounts.guilds import leave_guild, make_main
 from accounts.models import Guild
-from accounts.testing import make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_student, make_teacher
 from economy.leaderboard import guild_ranking, student_ranking
 from economy.services import award_xp, xp_total
 from missions.errors import GameRuleError
@@ -23,7 +22,7 @@ from .services import (
 )
 
 
-class Base(TestCase):
+class Base(AppClientMixin, TestCase):
     def setUp(self):
         cache.clear()
         self.teacher = make_teacher()
@@ -75,14 +74,14 @@ class EntryTests(Base):
 
     def test_main_guild_is_swapped_once_in_30_days(self):
         self.solve(self.start(), 5)
-        self.client.force_login(self.student)
-        self.client.post(reverse("guild_main", args=[self.artists.pk]))
+        self.as_user(self.student)
+        self.post_ok(f"guilds/{self.artists.pk}/main/")
         self.student.refresh_from_db()
         self.assertEqual([guild.code for guild in self.student.guilds], ["artists", "techies"])
-        self.assertContains(self.client.get(reverse("home")), 'class="themed accent-artists"')
+        self.assertEqual(self.get_ok("session/")["user"]["theme"], "artists")
         with self.assertRaises(GameRuleError):
             make_main(self.student, self.student.second_guild)
-        self.client.post(reverse("guild_leave", args=[self.artists.pk]))
+        self.post_ok(f"guilds/{self.artists.pk}/leave/")
         self.student.refresh_from_db()
         self.assertEqual([guild.code for guild in self.student.guilds], ["techies"])  # втората става основна
 
@@ -277,67 +276,79 @@ class VoidTests(Base):
 
 class PageTests(Base):
     def test_whole_test_through_the_pages(self):
-        self.client.force_login(self.student)
-        self.assertContains(self.client.get(reverse("guild_list")), "Код от учителя")
+        self.as_user(self.student)
+        self.assertIsNone(self.get_ok("guilds/")["running"])  # показва се полето за кода
         session = open_session(self.teacher, self.entry, 15)
-        response = self.client.post(reverse("test_start"), {"code": f"{session.code[:3]} {session.code[3:]}"}, follow=True)
+        started = self.post_ok("tests/start/", {"code": f"{session.code[:3]} {session.code[3:]}"})
         attempt = Attempt.objects.get()
-        url = reverse("test_attempt", args=[attempt.pk])
+        self.assertEqual(started["id"], attempt.pk)
+        self.assertEqual(self.get_ok("guilds/")["running"]["id"], attempt.pk)  # „Продължи теста“
+        url = app(f"tests/attempt/{attempt.pk}/")
+        response = self.client.get(url)
         for _ in range(5):
-            question = response.context["question"]
+            shown = response.json()["question"]
             self.assertNotContains(response, "*вярно")  # знакът за верен отговор не стига до браузъра
             self.assertIn("no-store", response["Cache-Control"])
-            response = self.client.post(url, {"question": question.pk, "answer": self.right(attempt, question)}, follow=True)
-        self.assertContains(response, "Вече си в гилдия")
-        self.assertContains(self.client.get(reverse("guild_list")), "Моите опити")
+            question = Question.objects.get(pk=shown["id"])
+            response = self.client.post(url, {"question": question.pk, "answer": self.right(attempt, question)},
+                                        content_type="application/json")
+        result = response.json()["result"]
+        self.assertEqual((result["status"], result["percent"], result["is_entry"]), ("passed", 100, True))
+        self.assertEqual(self.get_ok("guilds/")["attempts"][0]["status"], "passed")  # „Моите опити“
 
     def test_student_sees_only_own_attempt_and_no_teacher_pages(self):
         attempt = self.start()
         other = make_student("x@example.com", "Комета")
-        self.client.force_login(other)
-        self.assertEqual(self.client.get(reverse("test_attempt", args=[attempt.pk])).status_code, 404)
-        for name, args in (("test_list", []), ("test_edit", [self.entry.pk]), ("test_session", [attempt.session_id])):
-            self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 403)
+        self.as_user(other)
+        self.assertEqual(self.client.get(app(f"tests/attempt/{attempt.pk}/")).status_code, 404)
+        for path in ("tests/", f"tests/{self.entry.pk}/", f"tests/sessions/{attempt.session_id}/"):
+            self.assertEqual(self.client.get(app(path)).status_code, 403)
 
     def test_teacher_pages(self):
-        self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(reverse("test_list")), "Тест")
-        self.client.post(reverse("test_edit", args=[self.entry.pk]), {
-            "action": "question", "kind": "choice", "text": "Нов въпрос?", "answers": "*да\nне"})
+        self.as_user(self.teacher)
+        self.assertEqual(self.get_ok("tests/")["tests"][0]["title"], "Тест")
+        self.post_ok(f"tests/{self.entry.pk}/questions/", {"kind": "choice", "text": "Нов въпрос?", "answers": "*да\nне"},
+                     form=True)
         self.assertTrue(self.entry.questions.filter(text="Нов въпрос?").exists())
-        self.client.post(reverse("session_open", args=[self.entry.pk]), {"minutes": 10})
+        self.post_fails(f"tests/{self.entry.pk}/open/", {"minutes": 2}, text="от 5 до 90")
+        opened = self.post_ok(f"tests/{self.entry.pk}/open/", {"minutes": 10})
         session = self.entry.sessions.get()
+        self.assertEqual(opened["id"], session.pk)
         attempt = start_attempt(self.student, session.code)
-        page = self.client.get(reverse("test_session", args=[session.pk]))
-        self.assertContains(page, session.code)
-        self.assertContains(page, self.student.nickname)
-        self.client.post(reverse("test_session", args=[session.pk]), {"action": "void", "attempt": attempt.pk, "why": "преписва"})
+        data = self.get_ok(f"tests/sessions/{session.pk}/")
+        self.assertEqual(data["session"]["code"], session.code)
+        self.assertEqual(data["attempts"][0]["student"]["nickname"], self.student.nickname)
+        self.post_ok(f"tests/sessions/{session.pk}/action/", {"action": "void", "attempt": attempt.pk, "why": "преписва"})
         attempt.refresh_from_db()
         self.assertEqual(attempt.status, Attempt.Status.VOID)
-        other = make_teacher("other@example.com")
-        self.client.force_login(other)
-        self.assertEqual(self.client.get(reverse("test_edit", args=[self.entry.pk])).status_code, 404)
-        self.assertEqual(self.client.get(reverse("test_session", args=[session.pk])).status_code, 404)
+        self.post_ok(f"tests/sessions/{session.pk}/action/", {"action": "close"})
+        self.assertFalse(self.get_ok(f"tests/sessions/{session.pk}/")["session"]["is_open"])
+        self.as_user(make_teacher("other@example.com"))
+        self.assertEqual(self.client.get(app(f"tests/{self.entry.pk}/")).status_code, 404)
+        self.assertEqual(self.client.get(app(f"tests/sessions/{session.pk}/")).status_code, 404)
 
     def test_create_and_drafts(self):
-        self.client.force_login(self.teacher)
-        self.client.post(reverse("test_create"), {"guild": self.artists.pk, "kind": "entry", "title": "Нов", "questions_count": 5,
-                                                  "seconds": 12, "pass_percent": 80, "xp": 0, "retry_days": 7, "is_active": "on"})
+        self.as_user(self.teacher)
+        self.assertIn("guild", [field["name"] for field in self.get_ok("tests/new/")["form"]["fields"]])
+        created = self.post_ok("tests/new/", {"guild": self.artists.pk, "kind": "entry", "title": "Нов", "questions_count": 5,
+                                              "seconds": 12, "pass_percent": 80, "xp": 0, "retry_days": 7, "is_active": "on"},
+                               form=True)
         test = GuildTest.objects.get(title="Нов")
+        self.assertEqual(created["id"], test.pk)
         reply = {"questions": [{"text": "Колко е 2+2?", "options": ["3", "4", "5", "6"], "correct": 1}]}
         with patch("assistant_bridge.client.call", return_value=reply):
-            page = self.client.post(reverse("test_edit", args=[test.pk]), {"action": "draft", "topic": "математика", "count": 1},
-                                    follow=True)
-        self.assertContains(page, "чернова")
+            result = self.post_ok(f"tests/{test.pk}/questions/draft/", {"topic": "математика", "count": 1}, form=True)
+        self.assertIn("предложи 1 въпроса", result["message"])
         question = test.questions.get()
-        self.client.post(reverse("test_edit", args=[test.pk]), {"action": "approve", "question": question.pk})
+        self.assertFalse(self.get_ok(f"tests/{test.pk}/")["questions"][0]["is_approved"])  # чернова
+        self.post_ok(f"tests/{test.pk}/questions/{question.pk}/", {"action": "approve"})
         question.refresh_from_db()
         self.assertTrue(question.is_approved)
 
     def test_leaving_the_page_is_counted(self):
         attempt = self.start()
-        self.client.force_login(self.student)
-        self.client.post(reverse("test_left", args=[attempt.pk]))
+        self.as_user(self.student)
+        self.post_ok(f"tests/attempt/{attempt.pk}/left/")
         note_left_page(attempt)
         attempt.refresh_from_db()
         self.assertEqual(attempt.left_page, 2)
@@ -346,14 +357,8 @@ class PageTests(Base):
         self.make_test(self.artists, questions=1)
         self.assertEqual([test for test, _ in tests_for(self.student)], [self.entry])
 
-    def test_kit_switch_and_privacy(self):
-        page = self.client.get(reverse("login"))
-        for kit in ("clean", "retro", "gamer"):
-            self.assertContains(page, f'data-kit-set="{kit}"')
-        self.assertContains(page, '<html lang="bg" data-kit="clean">')
-        self.assertContains(page, "css/clean.css")
-        self.assertContains(page, "css/gamer.css")
-        self.assertContains(self.client.get(reverse("privacy")), "Тестове: отговорите")
+    def test_privacy_mentions_tests(self):
+        self.assertContains(self.client.get(app("pages/privacy/")), "Тестове: отговорите")
 
 
 class LeaderTests(Base):
@@ -362,19 +367,22 @@ class LeaderTests(Base):
         self.artists.leaders.add(self.teacher)
         name = self.teacher.get_full_name()
         self.solve(self.start(), 5)  # ученикът вече е член
-        self.client.force_login(self.student)
-        self.assertContains(self.client.get(reverse("guild_list")), f"Отговаря: <strong>{name}</strong>")
-        self.client.force_login(self.teacher)
-        page = self.client.get(reverse("guild_list"))
-        self.assertEqual([row["guild"] for row in page.context["mine"]], [self.artists])
-        self.assertContains(page, self.student.nickname)
-        self.assertContains(page, "100%")
-        self.assertContains(page, "няма отговорник")  # другите гилдии
-        self.assertContains(self.client.get(reverse("profile")), "Отговаря за")
-        self.client.force_login(other)  # не е отговорник: вижда кой е, но не и членовете
-        page = self.client.get(reverse("guild_list"))
-        self.assertContains(page, name)
-        self.assertNotContains(page, self.student.nickname)
+        self.as_user(self.student)
+        artists = next(guild for guild in self.get_ok("guilds/")["guilds"] if guild["code"] == "artists")
+        self.assertEqual(artists["leaders"], [name])
+        self.as_user(self.teacher)
+        response = self.client.get(app("guilds/"))
+        mine = response.json()["mine"]
+        self.assertEqual([row["guild"]["id"] for row in mine], [self.artists.pk])
+        self.assertEqual(mine[0]["members"][0]["nickname"], self.student.nickname)
+        self.assertEqual(mine[0]["attempts"][0]["percent"], 100)
+        leaders = {guild["code"]: guild["leaders"] for guild in response.json()["guilds"]}
+        self.assertEqual((leaders["artists"], leaders["techies"]), (["вие"], []))  # другите: „няма отговорник“
+        self.assertEqual(self.get_ok("profile/")["led_guilds"][0]["code"], "artists")  # „Отговаря за“
+        self.as_user(other)  # не е отговорник: вижда кой е, но не и членовете
+        response = self.client.get(app("guilds/"))
+        self.assertContains(response, name)
+        self.assertNotContains(response, self.student.nickname)
         session = open_session(other, self.entry, 15)  # тестът пак се пуска от всеки учител
         self.assertTrue(session.is_open)
 

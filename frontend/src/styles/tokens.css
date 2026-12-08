@@ -1,0 +1,117 @@
+/*
+ * Цветове, шрифт и размери на целия сайт.
+ *
+ * Идеята: мек и цветен вид като мобилно приложение. Всяко нещо има свой пастелен
+ * цвят (опитът е жълт, монетите са зелени, всяка гилдия е в своя цвят), а текстът
+ * върху него е в по-тъмния вариант на същия цвят. Ъглите са заоблени, бутоните са
+ * хапчета. Сайтът взима цвета на основната гилдия на ученика (session.jsx → data-accent).
+ */
+
+@font-face {
+  font-family: "Sofia Sans";
+  src: url("/static/fonts/SofiaSans-wght.woff2") format("woff2-variations"), url("/static/fonts/SofiaSans-wght.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Cascadia Mono";
+  src: url("/static/fonts/CascadiaMono.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --font: "Sofia Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
+
+  /* Основа */
+  --page: #f2f3f9;
+  --surface: #ffffff;
+  --sunken: #eceef6;
+  --ink: #1d1b3a;
+  --ink-soft: #69678a;
+  --line: #e3e4ef;
+
+  /* Двойки: светъл фон (-bg) и тъмен текст (-ink) върху него */
+  --xp-bg: #fff2bf;      --xp-ink: #7a5a00;
+  --coin-bg: #d9f6e6;    --coin-ink: #0f6b42;
+  --streak-bg: #ffe1d2;  --streak-ink: #a23d10;
+  --level-bg: #e6e2ff;   --level-ink: #4b37c4;
+
+  --ok: #148a55;      --ok-bg: #dcf5e8;
+  --bad: #d23552;     --bad-bg: #ffe3e8;
+  --wait: #9a6100;    --wait-bg: #fff0cc;
+
+  /* Гилдиите: светъл фон и наситен цвят */
+  --helpers-bg: #dceaff;     --helpers: #1f5fd6;
+  --artists-bg: #ffe0f0;     --artists: #b3246f;
+  --techies-bg: #ffe6c7;     --techies: #9a4f00;
+  --athletes-bg: #ffe0db;    --athletes: #c23a2c;
+  --organizers-bg: #e9e2ff;  --organizers: #5a3fd0;
+  --teacher-bg: #d6f4e5;     --teacher: #127a4b;
+  --homework-bg: #d4f3f2;    --homework: #0b6f77;
+
+  /* Цветът на сайта (по подразбиране индиго; за ученика: основната му гилдия) */
+  --accent: #5149f0;
+  --accent-bg: #e7e6ff;
+  --on-accent: #ffffff;
+
+  --r-tile: 26px;
+  --r-box: 18px;
+  --r-small: 12px;
+  --shadow: 0 1px 2px rgb(29 27 58 / 0.04), 0 8px 24px -12px rgb(29 27 58 / 0.18);
+  --shadow-up: 0 2px 4px rgb(29 27 58 / 0.05), 0 18px 40px -16px rgb(29 27 58 / 0.3);
+  --content: 1140px;
+  --gutter: clamp(16px, 3.5vw, 36px);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #13141c;
+  --surface: #1d1f2b;
+  --sunken: #262836;
+  --ink: #f1f0fa;
+  --ink-soft: #a3a2bd;
+  --line: #2f3142;
+
+  --xp-bg: #3a3215;      --xp-ink: #ffd75e;
+  --coin-bg: #133826;    --coin-ink: #6ee0a6;
+  --streak-bg: #3d2418;  --streak-ink: #ffa47a;
+  --level-bg: #2a2550;   --level-ink: #b5abff;
+
+  --ok: #6ee0a6;      --ok-bg: #133826;
+  --bad: #ff8a9d;     --bad-bg: #3d1d25;
+  --wait: #ffcf6b;    --wait-bg: #3a3215;
+
+  --helpers-bg: #1b2b4a;     --helpers: #8fbaff;
+  --artists-bg: #3e1a30;     --artists: #ff93c9;
+  --techies-bg: #3b2814;     --techies: #ffb35e;
+  --athletes-bg: #3d1e1b;    --athletes: #ff958a;
+  --organizers-bg: #2a2252;  --organizers: #bcaaff;
+  --teacher-bg: #14362a;     --teacher: #7fdcaa;
+  --homework-bg: #12353a;    --homework: #6fd6d8;
+
+  --accent: #a29dff;
+  --accent-bg: #2a2852;
+  --on-accent: #15142b;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 26px -14px rgb(0 0 0 / 0.7);
+  --shadow-up: 0 2px 4px rgb(0 0 0 / 0.3), 0 20px 44px -18px rgb(0 0 0 / 0.8);
+}
+
+/* Цветът на сайта: основната гилдия на ученика или учителите. */
+:root[data-accent="helpers"] { --accent: var(--helpers); --accent-bg: var(--helpers-bg); }
+:root[data-accent="artists"] { --accent: var(--artists); --accent-bg: var(--artists-bg); }
+:root[data-accent="techies"] { --accent: var(--techies); --accent-bg: var(--techies-bg); }
+:root[data-accent="athletes"] { --accent: var(--athletes); --accent-bg: var(--athletes-bg); }
+:root[data-accent="organizers"] { --accent: var(--organizers); --accent-bg: var(--organizers-bg); }
+:root[data-accent="teacher"] { --accent: var(--teacher); --accent-bg: var(--teacher-bg); }
+
+/* Всеки елемент с клас guild-<код> получава --g (наситения цвят) и --g-bg (светлия фон) на гилдията. */
+.guild-helpers { --g: var(--helpers); --g-bg: var(--helpers-bg); }
+.guild-artists { --g: var(--artists); --g-bg: var(--artists-bg); }
+.guild-techies { --g: var(--techies); --g-bg: var(--techies-bg); }
+.guild-athletes { --g: var(--athletes); --g-bg: var(--athletes-bg); }
+.guild-organizers { --g: var(--organizers); --g-bg: var(--organizers-bg); }
+.guild-homework { --g: var(--homework); --g-bg: var(--homework-bg); }

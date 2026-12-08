@@ -1,4 +1,4 @@
-"""Тестове на страниците: кой какво може да отвори и направи."""
+"""Тестове на страниците (API-то на уеб приложението): кой какво може да отвори и направи."""
 from datetime import timedelta
 
 from django.test import TestCase
@@ -6,12 +6,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Guild
-from accounts.testing import make_mission, make_student, make_teacher
+from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from economy.models import CoinTransaction, Privilege, Purchase
 from missions.models import Claim, Mission
 
 
-class MissionPageTests(TestCase):
+class MissionPageTests(AppClientMixin, TestCase):
     def setUp(self):
         self.teacher = make_teacher()
         self.student = make_student()
@@ -30,82 +30,89 @@ class MissionPageTests(TestCase):
     # --- Учител ---
 
     def test_teacher_creates_mission(self):
-        self.client.force_login(self.teacher)
-        response = self.client.post(reverse("mission_create"), self.mission_form_data())
+        self.as_user(self.teacher)
+        result = self.post_ok("missions/new/", self.mission_form_data(), form=True)
         mission = Mission.objects.get(title="Нова мисия")
-        self.assertRedirects(response, reverse("mission_detail", args=[mission.pk]))
+        self.assertEqual(result["id"], mission.pk)
         self.assertEqual(mission.created_by, self.teacher)
 
+    def test_form_describes_fields(self):
+        self.as_user(self.teacher)
+        form = self.get_ok("missions/new/")["form"]
+        names = [field["name"] for field in form["fields"]]
+        self.assertIn("guild", names)
+        self.assertIn("title", form["main"])
+        guild = next(field for field in form["fields"] if field["name"] == "guild")
+        self.assertIn("Артисти", [choice["label"] for choice in guild["choices"]])
+
     def test_form_shows_error_for_too_much_xp(self):
-        self.client.force_login(self.teacher)
-        response = self.client.post(reverse("mission_create"), self.mission_form_data(xp=500))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Най-много 100 XP")
+        self.as_user(self.teacher)
+        result = self.post_fails("missions/new/", self.mission_form_data(xp=500), form=True)
+        self.assertIn("Най-много 100 XP", " ".join(result["errors"]["xp"]))
         self.assertFalse(Mission.objects.filter(title="Нова мисия").exists())
 
     def test_teacher_cannot_edit_another_teachers_mission(self):
-        other = make_teacher("drug@example.com")
-        self.client.force_login(other)
-        response = self.client.get(reverse("mission_edit", args=[self.mission.pk]))
-        self.assertEqual(response.status_code, 404)
+        self.as_user(make_teacher("drug@example.com"))
+        self.assertEqual(self.client.get(app(f"missions/{self.mission.pk}/edit/")).status_code, 404)
 
     def test_teacher_sees_claims_on_own_mission(self):
         Claim.objects.create(mission=self.mission, student=self.student, evidence="https://example.com")
-        self.client.force_login(self.teacher)
-        response = self.client.get(reverse("mission_detail", args=[self.mission.pk]))
-        self.assertContains(response, "https://example.com")
+        self.as_user(self.teacher)
+        data = self.get_ok(f"missions/{self.mission.pk}/")
+        self.assertEqual(data["claims"][0]["evidence"], "https://example.com")
+        self.assertTrue(data["claims"][0]["can_review"])
 
     # --- Ученик ---
 
     def test_student_cannot_open_create_page(self):
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("mission_create"))
-        self.assertEqual(response.status_code, 403)
+        self.as_user(self.student)
+        self.assertEqual(self.client.get(app("missions/new/")).status_code, 403)
 
     def test_student_sees_active_missions(self):
         make_mission(self.teacher, title="Спряна мисия", is_active=False)
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("mission_list"))
-        self.assertContains(response, "Помощ в библиотеката")
-        self.assertNotContains(response, "Спряна мисия")
+        self.as_user(self.student)
+        titles = [mission["title"] for mission in self.get_ok("missions/")["missions"]]
+        self.assertIn("Помощ в библиотеката", titles)
+        self.assertNotIn("Спряна мисия", titles)
 
     def test_student_submits_claim(self):
-        self.client.force_login(self.student)
-        url = reverse("mission_detail", args=[self.mission.pk])
-        response = self.client.post(url, {"evidence": "Помагах 2 часа"}, follow=True)
-        self.assertContains(response, "Заявката е изпратена")
+        self.as_user(self.student)
+        result = self.post_ok(f"missions/{self.mission.pk}/claim/", {"evidence": "Помагах 2 часа"}, form=True)
+        self.assertIn("Заявката е изпратена", result["message"])
         self.assertTrue(Claim.objects.filter(mission=self.mission, student=self.student).exists())
 
     def test_second_claim_shows_error(self):
         Claim.objects.create(mission=self.mission, student=self.student, evidence="първи")
-        self.client.force_login(self.student)
-        url = reverse("mission_detail", args=[self.mission.pk])
-        response = self.client.post(url, {"evidence": "втори"}, follow=True)
-        self.assertContains(response, "Вече имате заявка")
+        self.as_user(self.student)
+        self.post_fails(f"missions/{self.mission.pk}/claim/", {"evidence": "втори"}, form=True, text="Вече имате заявка")
 
     def test_student_cannot_open_stopped_mission_without_claim(self):
         stopped = make_mission(self.teacher, title="Спряна", is_active=False)
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("mission_detail", args=[stopped.pk]))
-        self.assertEqual(response.status_code, 404)
+        self.as_user(self.student)
+        self.assertEqual(self.client.get(app(f"missions/{stopped.pk}/")).status_code, 404)
 
     # --- Начална страница ---
 
     def test_student_home_shows_stats(self):
-        self.client.force_login(self.student)
-        response = self.client.get(reverse("home"))
-        self.assertContains(response, "Здравей,")
-        self.assertContains(response, '<h1 id="player-name">Феникс</h1>', html=True)
-        self.assertContains(response, "0<small> от 5</small>")
-        self.assertContains(response, "Мисии за теб")  # предложени мисии на началната страница
+        self.as_user(self.student)
+        data = self.get_ok("home/")
+        self.assertEqual(data["stats"]["coins_this_week"], 0)
+        self.assertEqual(data["stats"]["weekly_limit"], 5)
+        self.assertIn("Помощ в библиотеката", [mission["title"] for mission in data["suggested"]])
+        self.assertEqual(self.get_ok("session/")["user"]["nickname"], "Феникс")
 
-    def test_teacher_home_is_review_list(self):
-        self.client.force_login(self.teacher)
-        self.assertRedirects(self.client.get(reverse("home")), reverse("review_list"))
+    def test_every_page_address_opens_the_web_app(self):
+        """Адресите на страниците връщат приложението (React), а данните идват от API-то."""
+        self.as_user(self.teacher)
+        for name in ("home", "review_list", "mission_list", "leaderboard"):
+            with self.subTest(page=name):
+                response = self.client.get(reverse(name))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, '<div id="root"></div>')
 
 
-class GamePageTests(TestCase):
-    """Проверка на заявки, магазин, привилегии и класация през страниците."""
+class GamePageTests(AppClientMixin, TestCase):
+    """Проверка на заявки, магазин, привилегии и класация през API-то."""
 
     def setUp(self):
         self.teacher = make_teacher()
@@ -114,26 +121,26 @@ class GamePageTests(TestCase):
         self.claim = Claim.objects.create(mission=self.mission, student=self.student, evidence="връзка")
 
     def review(self, decision, user=None, comment=""):
-        self.client.force_login(user or self.teacher)
-        return self.client.post(reverse("review_claim", args=[self.claim.pk]),
-                                {"decision": decision, "comment": comment}, follow=True)
+        self.as_user(user or self.teacher)
+        return self.post(f"claims/{self.claim.pk}/review/", {"decision": decision, "comment": comment})
 
     def test_teacher_sees_pending_claim(self):
-        self.client.force_login(self.teacher)
-        response = self.client.get(reverse("review_list"))
-        self.assertContains(response, "Репортаж")
-        self.assertContains(response, 'aria-label="1 заявки чакат"')
+        self.as_user(self.teacher)
+        claims = self.get_ok("review/")["claims"]
+        self.assertEqual(claims[0]["mission"]["title"], "Репортаж")
+        self.assertEqual(self.get_ok("session/")["counts"]["review"], 1)
 
     def test_teacher_approves_claim(self):
         response = self.review("approve")
-        self.assertContains(response, "Феникс получава 60 XP и 1 монета.")
+        self.assertIn("Феникс получава 60 XP и 1 монета.", response.json()["message"])
         self.claim.refresh_from_db()
         self.assertEqual(self.claim.status, Claim.Status.APPROVED)
 
     def test_double_click_on_approve_shows_error(self):
         self.review("approve")
         response = self.review("approve")
-        self.assertContains(response, "вече е проверена")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("вече е проверена", response.json()["detail"])
 
     def test_teacher_rejects_with_comment(self):
         self.review("reject", comment="Липсва снимка")
@@ -142,35 +149,34 @@ class GamePageTests(TestCase):
         self.assertEqual(self.claim.review_comment, "Липсва снимка")
 
     def test_student_cannot_review(self):
-        response = self.review("approve", user=self.student)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.review("approve", user=self.student).status_code, 403)
 
-    def test_review_does_not_redirect_to_other_sites(self):
-        self.client.force_login(self.teacher)
-        response = self.client.post(reverse("review_claim", args=[self.claim.pk]),
-                                    {"decision": "approve", "next": "https://evil.example.com/"})
-        self.assertRedirects(response, reverse("review_list"), fetch_redirect_response=False)
+    def test_bulk_approve(self):
+        other = make_student("drug@example.com", nickname="Сокол")
+        second = Claim.objects.create(mission=self.mission, student=other, evidence="и аз")
+        self.as_user(self.teacher)
+        result = self.post_ok("review/bulk/", {"claims": [self.claim.pk, second.pk]})
+        self.assertIn("Потвърдени: 2", result["message"])
 
     def test_student_buys_in_shop(self):
         self.review("approve")  # 60 XP → 1 монета
         CoinTransaction.objects.create(student=self.student, amount=1, kind="correction", reason="тест")
-        self.client.force_login(self.student)
+        self.as_user(self.student)
         hint = Privilege.objects.get(code="hint_token")
-        response = self.client.post(reverse("shop_buy", args=[hint.pk]), follow=True)
-        self.assertContains(response, "Купено: Подсказка")
+        self.assertIn("Купено: Подсказка", self.post_ok(f"shop/{hint.pk}/buy/")["message"])
 
     def test_shop_refuses_without_coins(self):
-        self.client.force_login(self.student)
+        self.as_user(self.student)
         hint = Privilege.objects.get(code="hint_token")
-        response = self.client.post(reverse("shop_buy", args=[hint.pk]), follow=True)
-        self.assertContains(response, "Нямаш достатъчно монети")
+        self.post_fails(f"shop/{hint.pk}/buy/", text="Нямаш достатъчно монети")
 
     def test_teacher_marks_purchase_used(self):
         CoinTransaction.objects.create(student=self.student, amount=5, kind="correction", reason="тест")
         privilege = Privilege.objects.create(code="first_choice", name="Избор на тема", price=3)
         purchase = Purchase.objects.create(student=self.student, privilege=privilege, price_paid=3)
-        self.client.force_login(self.teacher)
-        self.client.post(reverse("purchase_use", args=[purchase.pk]))
+        self.as_user(self.teacher)
+        self.assertEqual(self.get_ok("purchases/")["purchases"][0]["name"], "Избор на тема")
+        self.post_ok(f"purchases/{purchase.pk}/use/")
         purchase.refresh_from_db()
         self.assertTrue(purchase.is_used)
 
@@ -178,8 +184,8 @@ class GamePageTests(TestCase):
         self.student.first_name, self.student.last_name = "Калина", "Петкова"
         self.student.save()
         self.review("approve")
-        self.client.force_login(make_student("drug@example.com", nickname="Сокол"))
-        response = self.client.get(reverse("leaderboard"))
+        self.as_user(make_student("drug@example.com", nickname="Сокол"))
+        response = self.client.get(app("leaderboard/"))
         self.assertContains(response, "Феникс")
         self.assertNotContains(response, "Калина")
         self.assertNotContains(response, "Петкова")
@@ -230,16 +236,16 @@ class SchoolBrandingTests(TestCase):
 
     def test_without_logo_nothing_is_shown(self):
         self.assertEqual(self.client.get(reverse("school_logo")).status_code, 404)
-        self.assertNotContains(self.client.get(reverse("home")), "brand-logo")
+        self.assertIsNone(self.client.get(app("session/")).json()["school"]["logo_url"])
 
     def test_uploaded_logo_is_shown_and_served(self):
         form = self.form({"school_logo": self.png()})
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
 
-        page = self.client.get(reverse("home"))
-        self.assertContains(page, "brand-logo")
-        self.assertContains(page, "ПГ по компютърни науки")
+        school = self.client.get(app("session/")).json()["school"]
+        self.assertTrue(school["logo_url"].startswith(reverse("school_logo")))
+        self.assertEqual(school["name"], "ПГ по компютърни науки")
 
         logo = self.client.get(reverse("school_logo"))
         self.assertEqual(logo.status_code, 200)

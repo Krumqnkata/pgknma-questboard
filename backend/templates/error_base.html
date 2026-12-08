@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{# Страница за грешка: само текст и връзка към началото – показва се дори когато нещо в сървъра не работи. #}
+{# Страница за грешка: само текст и връзка към началото. Показва се дори когато нещо в сървъра не работи. #}
 
 {% block content %}
-<section class="error-page">
   <p class="error-code">{% block code %}{% endblock %}</p>
   <h1>{% block heading %}{% endblock %}</h1>
-  <p class="hero-text">{% block text %}{% endblock %}</p>
-  <div class="actions"><a class="btn" href="/">Към началото</a></div>
-</section>
+  <p>{% block text %}{% endblock %}</p>
+  <a class="btn" href="/">Към началото</a>
 {% endblock %}
