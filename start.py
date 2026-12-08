@@ -94,18 +94,15 @@ def main():
     if PRODUCTION:
         prepare_production()
     django = start_django()
-    print("Спиране: Ctrl+C
-")
+    print("Спиране: Ctrl+C\n")
 
     crashed = False
     try:
         crashed = django.wait() != 0
         if crashed:
-            print("
-Questboard спря с грешка.")
+            print("\nQuestboard спря с грешка.")
     except KeyboardInterrupt:
-        print("
-Спирам системата...")
+        print("\nСпирам системата...")
     finally:
         stop(django)
     if crashed:
