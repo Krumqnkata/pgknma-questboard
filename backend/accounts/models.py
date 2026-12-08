@@ -9,6 +9,8 @@ from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from .colors import DEFAULT_COLORS, color_problem
+
 
 MAX_GUILDS = 2  # в най-много толкова гилдии е един ученик
 
@@ -16,19 +18,23 @@ MAX_GUILDS = 2  # в най-много толкова гилдии е един �
 class Guild(models.Model):
     """
     Гилдия по интереси: Помощници, Артисти, Техничари, Спортисти, Организатори.
-    `code` е на латиница и не се сменя – по него сайтът избира цвета и иконата.
+    `code` е на латиница и не се сменя – по него сайтът избира иконата.
+    Цветът се избира от администратора (accounts/colors.py).
     """
 
     class Code(models.TextChoices):
-        HELPERS = "helpers", "Помощници (син, щит)"
-        ARTISTS = "artists", "Артисти (розов, четка)"
-        TECHIES = "techies", "Техничари (оранжев, гаечен ключ)"
-        ATHLETES = "athletes", "Спортисти (червен, мълния)"
-        ORGANIZERS = "organizers", "Организатори (лилав, хора)"
+        HELPERS = "helpers", "Помощници (щит)"
+        ARTISTS = "artists", "Артисти (четка)"
+        TECHIES = "techies", "Техничари (гаечен ключ)"
+        ATHLETES = "athletes", "Спортисти (мълния)"
+        ORGANIZERS = "organizers", "Организатори (хора)"
 
     name = models.CharField("име", max_length=50, unique=True)
-    code = models.CharField("цвят и икона", max_length=12, choices=Code.choices, default=Code.HELPERS,
-                            help_text="Определя цвета и иконата на гилдията в сайта.")
+    code = models.CharField("икона", max_length=12, choices=Code.choices, default=Code.HELPERS,
+                            help_text="Определя иконата на гилдията в сайта.")
+    color = models.CharField("цвят", max_length=7, default=DEFAULT_COLORS[Code.HELPERS],
+                             help_text="С него се показват гилдията и сайтът на учениците от нея. "
+                                       "Светлият фон и цветовете за тъмния вид се смятат от него.")
     description = models.TextField("описание", blank=True)
     # Само за връзка и информация: мисии и тестове може да прави всеки учител.
     leaders = models.ManyToManyField(
@@ -44,6 +50,13 @@ class Guild(models.Model):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        self.color = (self.color or "").lower()
+        problem = color_problem(self.color)
+        if problem:
+            raise ValidationError({"color": problem})
 
     @property
     def active_leaders(self):
@@ -135,6 +148,13 @@ class User(AbstractUser):
         null=True, blank=True, related_name="+",
     )
 
+    # Готовите сборове от дневника с движения (economy.models). Променят се само
+    # когато се добави ново движение, затова не се редактират и не се записват
+    # заедно с останалите полета (виж save).
+    xp = models.IntegerField("XP", default=0, editable=False, db_index=True)
+    coins = models.IntegerField("монети", default=0, editable=False)
+    POINT_FIELDS = ("xp", "coins")
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 
@@ -191,6 +211,12 @@ class User(AbstractUser):
         # Само администраторите влизат в Django admin.
         self.is_staff = self.is_admin_role
         self.is_superuser = self.is_admin_role
+        if not self._state.adding and kwargs.get("update_fields") is None and not kwargs.get("force_insert"):
+            # XP и монетите в паметта може да са отпреди последната награда. Ако се
+            # запишат, новата награда ще изчезне, затова се пише всичко останало.
+            skip = set(self.POINT_FIELDS) | self.get_deferred_fields()
+            kwargs["update_fields"] = [field.name for field in self._meta.concrete_fields
+                                       if not field.primary_key and field.attname not in skip]
         super().save(*args, **kwargs)
 
 

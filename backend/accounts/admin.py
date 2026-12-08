@@ -7,11 +7,14 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import Group
 from django.shortcuts import render
+from django.utils.html import format_html
 from django.utils.cache import add_never_cache_headers
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.decorators import action
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
+from unfold.widgets import UnfoldAdminColorInputWidget
 
+from .colors import DEFAULT_COLORS
 from .importer import COLUMNS, import_users
 from .models import Guild, LoginAttempt, NicknameChange, SchoolClass, User
 
@@ -128,11 +131,29 @@ def _passwords_csv(created):
 
 @admin.register(Guild)
 class GuildAdmin(ModelAdmin):
-    list_display = ["name", "code", "leader_names", "description"]
+    list_display = ["name", "swatch", "code", "leader_names", "description"]
     filter_horizontal = ["leaders"]
+    actions = ["default_colors"]
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("leaders")
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        if db_field.name == "color":
+            kwargs["widget"] = UnfoldAdminColorInputWidget  # избор от палитра вместо писане на #rrggbb
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
+
+    @admin.display(description="цвят")
+    def swatch(self, guild):
+        return format_html('<span title="{}" style="display:inline-block;width:1.25rem;height:1.25rem;'
+                           'border-radius:999px;background:{}"></span>', guild.color, guild.color)
+
+    @admin.action(description="Върни цвета по подразбиране")
+    def default_colors(self, request, queryset):
+        for guild in queryset:
+            guild.color = DEFAULT_COLORS.get(guild.code, guild.color)
+            guild.save(update_fields=["color"])
+        self.message_user(request, f"Цветът по подразбиране е върнат на {queryset.count()} гилдии.")
 
     @admin.display(description="отговорници")
     def leader_names(self, guild):

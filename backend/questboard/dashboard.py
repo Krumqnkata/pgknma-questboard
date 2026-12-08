@@ -100,7 +100,7 @@ def weekly_approved(week_start):
 def xp_by_guild():
     """Общо XP на учениците от всяка гилдия, най-голямото първо."""
     rows = (Guild.objects
-            .annotate(xp=Sum("members__xp_transactions__amount"),
+            .annotate(xp=Sum("members__xp", filter=Q(members__role=User.Role.STUDENT)),
                       students=Count("members", filter=Q(members__role=User.Role.STUDENT), distinct=True))
             .values("name", "xp", "students"))
     rows = sorted(({**row, "xp": row["xp"] or 0} for row in rows), key=lambda row: -row["xp"])

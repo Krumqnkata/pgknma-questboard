@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import F, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
@@ -24,15 +25,43 @@ from notifications.services import notify
 from .models import CoinTransaction, CoinWeek, GameSettings, Level, Privilege, Purchase, XPTransaction
 from .words import coins_text
 
-# ---------- Наличности (винаги се изчисляват от движенията) ----------
+# ---------- Наличности ----------
+# Готовият сбор е в User.xp и User.coins (виж economy/models.py). Тук се чете
+# наново от базата, защото обектът в паметта може да е отпреди последната награда.
+
+
+def _refresh_points(student):
+    student.refresh_from_db(fields=User.POINT_FIELDS)
 
 
 def xp_total(student):
-    return student.xp_transactions.aggregate(total=Sum("amount"))["total"] or 0
+    _refresh_points(student)
+    return student.xp
 
 
 def coin_balance(student):
-    return student.coin_transactions.aggregate(total=Sum("amount"))["total"] or 0
+    _refresh_points(student)
+    return student.coins
+
+
+def _ledger_sum(model):
+    """Сборът на движенията на ученика от текущия ред (за проверката по-долу)."""
+    per_student = model.objects.filter(student=OuterRef("pk")).values("student").annotate(total=Sum("amount"))
+    return Coalesce(Subquery(per_student.values("total")), 0)
+
+
+def points_out_of_step():
+    """Потребителите, чийто готов сбор не съвпада с дневника. Нормално – никой."""
+    return User.objects.annotate(ledger_xp=_ledger_sum(XPTransaction), ledger_coins=_ledger_sum(CoinTransaction)).filter(
+        ~Q(xp=F("ledger_xp")) | ~Q(coins=F("ledger_coins")))
+
+
+def recount_points():
+    """Смята наново XP и монетите на разминалите се потребители от дневника. Връща колко са."""
+    # Списъкът се взима отделно: MySQL не позволява UPDATE на таблица с подзаявка към същата таблица.
+    pks = list(points_out_of_step().values_list("pk", flat=True))
+    User.objects.filter(pk__in=pks).update(xp=_ledger_sum(XPTransaction), coins=_ledger_sum(CoinTransaction))
+    return len(pks)
 
 
 def level_for_xp(xp):
@@ -68,13 +97,14 @@ class StudentStats:
 
 
 def student_stats(student, now=None):
-    xp = xp_total(student)
+    _refresh_points(student)
+    xp = student.xp
     week = CoinWeek.objects.filter(student=student, week_start=week_start_for(now)).first()
     return StudentStats(
         xp=xp,
         level=level_for_xp(xp),
         next_level=next_level_for_xp(xp),
-        coins=coin_balance(student),
+        coins=student.coins,
         coins_this_week=week.coins_earned if week else 0,
         weekly_limit=GameSettings.load().weekly_coin_limit,
         streak=streak_weeks(student, now),

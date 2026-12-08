@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.middleware.csrf import get_token
 from rest_framework.authentication import SessionAuthentication
 
+from accounts.colors import custom_colors
 from accounts.forms import LoginForm
 from accounts.models import Guild, User
 from economy.models import GameSettings, XPTransaction
@@ -84,6 +85,7 @@ def session_json(request):
         "user": user_json(user),
         "school": school_info(),
         "assistant_enabled": GameSettings.load().assistant_enabled,
+        "guild_colors": custom_colors(Guild.objects.all()),  # само сменените в администрацията
         "counts": counts,
         "time_zone": settings.TIME_ZONE,
     }

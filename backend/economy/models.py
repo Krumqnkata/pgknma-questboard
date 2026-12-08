@@ -1,15 +1,23 @@
 """
 Правилата на играта и движенията на XP и монети.
 
-Наличностите НЕ се пазят като число в профила на ученика. Изчисляват се като
-сбор от движенията, за да може всяка точка да се проследи: кой, кога, за какво (Ф12).
+Всяка точка е ред в дневника с движения: кой, кога, за какво (Ф12). Редовете
+не се променят и не се трият; отмяната е нов ред с минус.
+
+За да не се събират всички редове при всяко отваряне на страница, ученикът има
+и готов сбор (полетата User.xp и User.coins). Той се променя в същата
+транзакция, в която се добавя ред. Дневникът си остава истината: ако сборът
+някога се размине с него, „Проверка на системата“ и командата recount_points
+го преизчисляват.
 """
 import uuid
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
+from django.db.models import F
 
 from .words import coins_text
 
@@ -236,8 +244,29 @@ class Level(models.Model):
         return f"Ниво {self.number}" + (f" – {self.title}" if self.title else "")
 
 
-class XPTransaction(models.Model):
+class LedgerEntry(models.Model):
+    """Общото на движенията на XP и на монети: всеки нов ред променя сбора на ученика."""
+
+    total_field = ""  # кое поле на ученика (User.xp или User.coins) събира тези движения
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        adding = self._state.adding
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if adding:
+                # F() прибавя към числото в базата, а не към копие в паметта,
+                # затова две награди в един и същи миг не се губят.
+                get_user_model().objects.filter(pk=self.student_id).update(
+                    **{self.total_field: F(self.total_field) + self.amount})
+
+
+class XPTransaction(LedgerEntry):
     """Едно движение на XP. Обикновено идва от потвърдена заявка."""
+
+    total_field = "xp"
 
     student = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="ученик",
                                 on_delete=models.PROTECT, related_name="xp_transactions")
@@ -298,8 +327,10 @@ class CoinWeek(models.Model):
         return self.carry_in + self.xp_earned - self.xp_used
 
 
-class CoinTransaction(models.Model):
+class CoinTransaction(LedgerEntry):
     """Едно движение на монети: спечелени от XP (+) или похарчени в магазина (−)."""
+
+    total_field = "coins"
 
     class Kind(models.TextChoices):
         EARNED = "earned", "спечелени от XP"

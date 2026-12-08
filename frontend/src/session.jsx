@@ -5,6 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, app } from "./api";
+import { paintGuildColors } from "./guildColors";
 
 const SessionContext = createContext(null);
 
@@ -34,6 +35,13 @@ export function SessionProvider({ children }) {
     if (theme) document.documentElement.dataset.accent = theme;
     else delete document.documentElement.dataset.accent;
   }, [theme]);
+
+  // Цветовете на гилдиите, сменени от администратора. Текстът е ключ, за да се
+  // пребоядисва само когато цветовете наистина са други.
+  const guildColors = JSON.stringify(session?.guild_colors || {});
+  useEffect(() => {
+    paintGuildColors(JSON.parse(guildColors));
+  }, [guildColors]);
 
   const login = useCallback(async (email, password) => {
     const data = await api.post(app("login/"), { email, password });

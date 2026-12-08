@@ -8,7 +8,7 @@
 from dataclasses import dataclass
 from datetime import datetime, time
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -57,18 +57,27 @@ def _active_students_filter(prefix):
     return Q(**{f"{prefix}role": User.Role.STUDENT, f"{prefix}is_active": True})
 
 
-def _xp_sum(path, prefix, since=None):
-    """Сбор на XP по връзката path; само от активни ученици и (по желание) от дата нататък."""
-    condition = _active_students_filter(prefix) if prefix else Q()
+def _week_xp(path, since, condition=Q()):
+    """XP, спечелено от since нататък. То няма готов сбор, затова се събира от дневника с движения."""
+    since_then = Q(**{f"{path}xp_transactions__created_at__gte": since})
+    return Coalesce(Sum(f"{path}xp_transactions__amount", filter=condition & since_then), 0)
+
+
+def _group_xp(members, since=None):
+    """
+    XP на активните ученици в група (members е пътят до тях, напр. "members__").
+    За цялото време се събира готовото поле User.xp, а за седмицата – движенията.
+    """
+    active = _active_students_filter(members)
     if since:
-        condition &= Q(**{f"{path}__created_at__gte": since})
-    return Coalesce(Sum(f"{path}__amount", filter=condition), 0)
+        return _week_xp(members, since, active)
+    return Coalesce(Sum(f"{members}xp", filter=active), 0)
 
 
 def guild_ranking(since=None):
     """XP на ученика се брои само за основната му гилдия."""
     guilds = Guild.objects.annotate(
-        xp=_xp_sum("members__xp_transactions", "members__", since),
+        xp=_group_xp("members__", since),
         member_count=Count("members", filter=_active_students_filter("members__"), distinct=True),
     ).order_by("-xp", "name")
     return [Row(rank=i, name=g.name, code=g.code, xp=g.xp, members=g.member_count) for i, g in enumerate(guilds, start=1)]
@@ -76,7 +85,7 @@ def guild_ranking(since=None):
 
 def class_ranking(since=None):
     classes = SchoolClass.objects.annotate(
-        xp=_xp_sum("students__xp_transactions", "students__", since),
+        xp=_group_xp("students__", since),
         member_count=Count("students", filter=_active_students_filter("students__"), distinct=True),
     ).filter(member_count__gt=0).order_by("-xp", "name")
     return [Row(rank=i, name=c.name, xp=c.xp, members=c.member_count) for i, c in enumerate(classes, start=1)]
@@ -95,24 +104,24 @@ def student_ranking(guild_id=None, class_id=None, limit=50, since=None, week_sta
     места е мръднал ученикът от началото на седмицата.
     """
     students = User.objects.filter(role=User.Role.STUDENT, is_active=True).select_related(
-        "guild", "second_guild", "shown_title", "shown_frame").annotate(xp=_xp_sum("xp_transactions", "", since))
+        "guild", "second_guild", "shown_title", "shown_frame")
+    # points – по какво се подрежда: целият XP (готовото поле) или само този от седмицата
+    students = students.annotate(points=_week_xp("", since) if since else F("xp"))
     if week_start and not since:
-        students = students.annotate(week_xp=_xp_sum("xp_transactions", "", week_start))
+        students = students.annotate(week_xp=_week_xp("", week_start))
     if guild_id:
         students = students.filter(Q(guild_id=guild_id) | Q(second_guild_id=guild_id))
     if class_id:
         students = students.filter(school_class_id=class_id)
 
-    if since:  # нивото е по целия XP, не само по този за седмицата
-        students = students.annotate(total_xp=_xp_sum("xp_transactions", ""))
     students = list(students)
-    now = _ranks(students, lambda s: s.xp)
-    before = _ranks(students, lambda s: s.xp - s.week_xp) if week_start and not since else now
+    now = _ranks(students, lambda s: s.points)
+    before = _ranks(students, lambda s: s.points - s.week_xp) if week_start and not since else now
     students.sort(key=lambda s: now[s.pk])
 
     level_of = _level_finder()
     return [
-        Row(rank=now[s.pk], name=s.nickname, xp=s.xp, level=level_of(s.total_xp if since else s.xp),
+        Row(rank=now[s.pk], name=s.nickname, xp=s.points, level=level_of(s.xp),  # нивото е по целия XP
             guild=s.guild.name if s.guild else "", code=s.guild.code if s.guild else "", user=s, movement=before[s.pk] - now[s.pk])
         for s in students[:limit]
     ]

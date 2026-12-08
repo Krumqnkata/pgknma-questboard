@@ -11,14 +11,14 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, F, Q
 from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Guild, User
 from assistant_bridge.models import AssistantLog
 from economy.models import GameSettings, Level, Privilege
-from economy.services import owned_cosmetics
+from economy.services import owned_cosmetics, points_out_of_step, recount_points
 from missions.models import Claim, DeadlineExtension, Mission
 from missions.services import claims_to_decide
 
@@ -80,7 +80,7 @@ def find_problems():
     small_teams = claims_to_decide().filter(mission__is_group=True).annotate(size=Count("team") + 1).filter(
         size__lt=F("mission__team_min"))
     no_xp = Claim.objects.filter(status=Claim.Status.APPROVED).exclude(xp_transactions__amount__gt=0)
-    debt = students.annotate(coins=Sum("coin_transactions__amount")).filter(coins__lt=0)
+    debt = students.filter(coins__lt=0)
     errors = AssistantLog.objects.filter(success=False, created_at__gte=now - timedelta(days=7))
 
     claims_link = reverse("admin:missions_claim_changelist") + "?status__exact=pending"
@@ -119,6 +119,10 @@ def find_problems():
         Problem("coin_debt", "Ученици с отрицателен брой монети", debt.count(),
                 "Отменена е награда, от която монетите вече са похарчени. Изравнява се със следващите мисии.",
                 reverse("admin:economy_cointransaction_changelist")),
+        Problem("points_out_of_step", "Потребители, чийто XP или монети не съвпадат с движенията",
+                points_out_of_step().count(),
+                "Някой е променил базата извън правилата на играта. Сборът се смята наново от движенията.",
+                users_link, "Преизчисли"),
         Problem("assistant_errors", "Грешки на асистента за 7 дни", errors.count(),
                 "Проверете ключа и модела с бутона „Провери асистента“ в „Настройки на играта“.",
                 reverse("admin:assistant_bridge_assistantlog_changelist") + "?success__exact=0"),
@@ -160,4 +164,5 @@ FIXES = {
     "sold_out": fix_sold_out,
     "wrong_reviewers": fix_wrong_reviewers,
     "wrong_look": fix_wrong_look,
+    "points_out_of_step": recount_points,
 }
