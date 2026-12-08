@@ -94,6 +94,18 @@ class BlogTests(TestCase):
         self.assertEqual(data["songs"], [])
         self.assertEqual(get.call_args_list[0].args[0], "https://blog.example.bg/api/posts/")
 
+    def test_internal_address_for_a_blog_on_the_same_server(self):
+        """Cloudflare спира заявките от сървъра: четем от блога направо, а връзките остават публични."""
+        rules = GameSettings.load()
+        rules.blog_api_url = "http://127.0.0.1:8000"
+        rules.save()
+        data, get = self.board()
+        first = get.call_args_list[0]
+        self.assertEqual(first.args[0], "http://127.0.0.1:8000/api/posts/")
+        self.assertEqual(first.kwargs["headers"]["Host"], "pgknma.space")
+        self.assertEqual(data["posts"][0]["url"], "https://pgknma.space/post/2")
+        self.assertTrue(data["posts"][0]["image"].startswith("https://pgknma.space/"))
+
     def test_empty_address_turns_it_off(self):
         rules = GameSettings.load()
         rules.blog_url = ""

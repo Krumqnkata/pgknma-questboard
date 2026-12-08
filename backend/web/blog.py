@@ -8,6 +8,11 @@ Django (не браузърът) пита API-то на блога, взима �
 
 Взимаме само общи данни. Потребителските имена от блога (авторите на песните,
 класациите и анкетите) не се взимат.
+
+Вътрешен адрес (по желание): ако блогът е на същия сървър и Cloudflare спира
+заявките от сървъра, Django чете от вътрешния адрес (напр. http://127.0.0.1:8000/)
+и казва на блога кой домейн иска (заглавката Host). Връзките и снимките в сайта
+остават с публичния адрес на блога.
 """
 import logging
 from datetime import datetime
@@ -48,12 +53,14 @@ def _when(value):
     return moment
 
 
-def _download(base, part):
+def _download(base, part, read_from=None):
     """Списъкът от API-то на блога. При грешка: празен списък и запис в журнала."""
-    url = urljoin(base, PATHS[part])
+    url = urljoin(read_from or base, PATHS[part])
+    headers = {"Accept": "application/json", "User-Agent": "Questboard"}
+    if read_from:
+        headers["Host"] = urlsplit(base).netloc  # блогът на същия сървър: казваме кой домейн искаме
     try:
-        response = httpx.get(url, timeout=TIMEOUT, follow_redirects=True,
-                             headers={"Accept": "application/json", "User-Agent": "Questboard"})
+        response = httpx.get(url, timeout=TIMEOUT, follow_redirects=True, headers=headers)
         response.raise_for_status()
         data = response.json()
     except (httpx.HTTPError, ValueError) as error:
@@ -64,12 +71,12 @@ def _download(base, part):
     return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
 
-def _cached(base, part, convert):
+def _cached(base, part, convert, read_from=None):
     """Взима част от блога (новини, събития, песни) от паметта или от блога."""
-    key = f"blog:{part}:{base}"
+    key = f"blog:{part}:{base}:{read_from or ''}"
     items = cache.get(key)
     if items is None:
-        raw = _download(base, part)
+        raw = _download(base, part, read_from)
         items = [] if raw is None else [item for item in (convert(base, entry) for entry in raw) if item]
         cache.set(key, items, KEEP_FAILED if raw is None else KEEP)
     return items
@@ -129,33 +136,39 @@ def _song(base, entry):
 
 # ---------- За API-то ----------
 
-def news(base, limit):
-    posts = _cached(base, "posts", _post)
+def news(base, limit, read_from=None):
+    posts = _cached(base, "posts", _post, read_from)
     return sorted(posts, key=lambda post: post["published_at"] or "", reverse=True)[:limit]
 
 
-def upcoming_events(base, limit=4, now=None):
+def upcoming_events(base, limit=4, now=None, read_from=None):
     """Събитията, които още не са свършили, най-близките първи."""
     now = now or timezone.now()
-    events = [event for event in _cached(base, "events", _event) if datetime.fromisoformat(event["end"]) >= now]
+    events = [event for event in _cached(base, "events", _event, read_from)
+              if datetime.fromisoformat(event["end"]) >= now]
     return sorted(events, key=lambda event: event["start"])[:limit]
 
 
-def bell_songs(base, limit=5):
+def bell_songs(base, limit=5, read_from=None):
     """Песните за звънеца с най-много гласове."""
-    return sorted(_cached(base, "songs", _song), key=lambda song: -song["votes"])[:limit]
+    return sorted(_cached(base, "songs", _song, read_from), key=lambda song: -song["votes"])[:limit]
+
+
+def _folder(address):
+    """Адресът винаги завършва с „/“, за да се добавят правилно api/posts/ и т.н."""
+    address = (address or "").strip()
+    return address if not address or address.endswith("/") else address + "/"
 
 
 def school_board(rules):
     """Всичко от блога според „Настройки на играта“. Празен адрес: празен отговор."""
-    base = (rules.blog_url or "").strip()
+    base = _folder(rules.blog_url)
     if not base:
         return {"url": None, "posts": [], "events": [], "songs": []}
-    if not base.endswith("/"):
-        base += "/"
+    read_from = _folder(rules.blog_api_url) or None
     return {
         "url": base,
-        "posts": news(base, rules.blog_news) if rules.blog_news else [],
-        "events": upcoming_events(base) if rules.blog_events else [],
-        "songs": bell_songs(base) if rules.blog_songs else [],
+        "posts": news(base, rules.blog_news, read_from) if rules.blog_news else [],
+        "events": upcoming_events(base, read_from=read_from) if rules.blog_events else [],
+        "songs": bell_songs(base, read_from=read_from) if rules.blog_songs else [],
     }

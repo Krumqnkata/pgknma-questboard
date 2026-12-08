@@ -94,3 +94,15 @@ class DashboardTests(TestCase):
             if kpi.link:
                 with self.subTest(kpi=kpi.label):
                     self.assertEqual(self.client.get(kpi.link).status_code, 200)
+
+
+class CacheTests(TestCase):
+    """Кои статични файлове браузърът пази дълго (questboard/settings.py → immutable_file)."""
+
+    def test_files_with_a_changing_name_are_kept_long(self):
+        from questboard.settings import immutable_file
+
+        self.assertTrue(immutable_file("", "/static/app/assets/index-CfnS1dfX.js"))
+        self.assertTrue(immutable_file("", "/static/css/admin.3ca7f6ab12cd.css"))
+        self.assertFalse(immutable_file("", "/static/fonts/SofiaSans-wght.woff2"))
+        self.assertFalse(immutable_file("", "/static/app/index.html"))

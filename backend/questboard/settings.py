@@ -6,6 +6,7 @@
 (модел economy.GameSettings) и се променят от Django admin.
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -192,6 +193,18 @@ if not DEBUG and "test" not in sys.argv:
     }
 # WhiteNoise търси файловете и направо в папките static/, не само в подготвените.
 WHITENOISE_USE_FINDERS = True
+
+
+def immutable_file(path, url):
+    """
+    Кои файлове браузърът може да пази цяла година: тези, чието име се сменя при всяка
+    промяна. Такива са файловете на уеб приложението (static/app/assets/, името им
+    се прави от Vite) и тези с уникално име от collectstatic (напр. style.3ca7f6ab12cd.css).
+    """
+    return url.startswith(f"/{STATIC_URL}app/assets/") or bool(re.search(r"\.[0-9a-f]{12}\.\w+$", url))
+
+
+WHITENOISE_IMMUTABLE_FILE_TEST = immutable_file
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

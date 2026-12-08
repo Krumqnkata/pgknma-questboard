@@ -24,7 +24,7 @@ class GameSettingsAdmin(ModelAdmin):
             "assistant_status", "assistant_enabled", "llm_provider", "llm_model", "assistant_daily_limit",
         ]}),
         ("Училище", {"fields": ["school_name", "school_logo", "contact_email"]}),
-        ("Блог на училището", {"fields": ["blog_url", "blog_news", "blog_events", "blog_songs"]}),
+        ("Блог на училището", {"fields": ["blog_url", "blog_api_url", "blog_news", "blog_events", "blog_songs"]}),
         ("Бонус XP от учител", {"fields": ["bonus_max_xp", "bonus_weekly_xp", "undo_days"]}),
         ("Доказателства", {"fields": ["evidence_max_files", "evidence_max_mb"]}),
         ("Псевдоними", {"fields": ["nickname_change_days", "banned_words"]}),

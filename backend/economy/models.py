@@ -126,6 +126,12 @@ class GameSettings(models.Model):
         help_text="Questboard чете оттук новините (/api/posts/), събитията (/api/events/) и песните за звънеца "
                   "(/api/approved-songs/) и ги показва на началните страници. Празно: без блог.",
     )
+    blog_api_url = models.URLField(
+        "вътрешен адрес на блога (по желание)", blank=True,
+        help_text="Само ако блогът е на същия сървър и Cloudflare спира заявките от сървъра: напр. "
+                  "http://127.0.0.1:8000/. Тогава Questboard чете оттук, а връзките и снимките остават "
+                  "с адреса на блога. Празно: чете се от адреса на блога.",
+    )
     blog_news = models.PositiveSmallIntegerField(
         "колко новини да се показват", default=4, help_text="0: без новини.",
     )
