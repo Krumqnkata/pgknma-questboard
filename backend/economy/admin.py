@@ -22,11 +22,21 @@ class GameSettingsAdmin(ModelAdmin):
         ("Срокове", {"fields": ["extension_days", "extension_late_days", "resubmit_days"]}),
         ("Асистент", {"fields": [
             "assistant_status", "assistant_enabled", "llm_provider", "llm_model", "assistant_daily_limit",
+            "assistant_notes",
         ]}),
         ("Училище", {"fields": ["school_name", "school_logo", "contact_email"]}),
         ("Блог на училището", {"fields": ["blog_url", "blog_api_url", "blog_news", "blog_events", "blog_songs"]}),
         ("Бонус XP от учител", {"fields": ["bonus_max_xp", "bonus_weekly_xp", "undo_days"]}),
-        ("Доказателства", {"fields": ["evidence_max_files", "evidence_max_mb"]}),
+        ("Доказателства и проверка", {"fields": [
+            "evidence_max_files", "evidence_max_mb", "evidence_max_length", "claim_waiting_days", "review_comments",
+        ]}),
+        ("Гилдии и отбори", {"fields": ["guild_change_days", "team_max_size"]}),
+        ("Тестове на гилдиите", {"fields": ["quiz_min_questions", "quiz_min_minutes", "quiz_max_minutes"]}),
+        ("Начална страница", {
+            "description": "Текстовете, които гостите виждат преди вход.",
+            "fields": ["landing_title", "landing_text", "step1_title", "step1_text", "step2_title", "step2_text",
+                       "step3_title", "step3_text"],
+        }),
         ("Псевдоними", {"fields": ["nickname_change_days", "banned_words"]}),
         ("Защита на входа", {"fields": ["login_max_attempts", "login_lockout_minutes"]}),
         (None, {"fields": ["updated_at"]}),

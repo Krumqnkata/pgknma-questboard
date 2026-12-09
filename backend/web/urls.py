@@ -37,6 +37,7 @@ PAGES = [
     ("assistant/", "assistant"),
     # Гилдии и тестове
     ("guilds/", "guild_list"),
+    ("guilds/<int:pk>/lead/", "guild_lead"),
     ("tests/", "test_list"),
     ("tests/new/", "test_create"),
     ("tests/<int:pk>/", "test_edit"),

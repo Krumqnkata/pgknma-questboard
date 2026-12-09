@@ -1,13 +1,14 @@
 """Формите в страниците за ученици и учители."""
 from django import forms
+from django.core.validators import MaxLengthValidator
 from django.db.models import Q
 
 from accounts.models import User
 from badges.models import Badge
 from economy.models import GameSettings, Privilege
 from missions.evidence import ACCEPT, ALLOWED_TEXT, prepare_all
-from missions.models import TEAM_LIMIT, Mission, MissionFile
-from missions.services import EVIDENCE_MAX_LENGTH, GameRuleError, attach_to_mission, parse_nicknames
+from missions.models import Mission, MissionFile, MissionProposal, team_limit
+from missions.services import GameRuleError, attach_to_mission, evidence_max_length, parse_nicknames
 from quizzes.models import GuildTest, Question
 
 
@@ -57,8 +58,8 @@ class MissionForm(forms.ModelForm):
         fields = ["title", "description", "criteria", "guild", "xp", "deadline", "hints_allowed", "extensions_allowed",
                   "is_group", "team_min", "team_max", "reward_badge", "reward_item", "reviewers", "is_active"]
         widgets = {
-            "team_min": forms.NumberInput(attrs={"min": 2, "max": TEAM_LIMIT}),
-            "team_max": forms.NumberInput(attrs={"min": 2, "max": TEAM_LIMIT}),
+            "team_min": forms.NumberInput(attrs={"min": 2}),  # горната граница е от настройките (__init__)
+            "team_max": forms.NumberInput(attrs={"min": 2}),
             "description": forms.Textarea(attrs={"rows": 4}),
             "criteria": forms.Textarea(attrs={"rows": 3}),
             # Календар с час в браузъра
@@ -69,6 +70,9 @@ class MissionForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         max_xp = GameSettings.load().max_xp_per_mission
         self.fields["xp"].help_text = f"Най-много {max_xp} XP."
+        for name in ("team_min", "team_max"):
+            if name in self.fields:
+                self.fields[name].widget.attrs["max"] = team_limit()
         if "guild" in self.fields:
             self.fields["guild"].required = True
             self.fields["guild"].empty_label = "Изберете гилдия"
@@ -197,13 +201,17 @@ class ClaimForm(forms.Form):
     )
     evidence = forms.CharField(
         label="Доказателство",
-        max_length=EVIDENCE_MAX_LENGTH, required=False,
+        required=False,
         widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Кратко описание или връзка (например към видео)"}),
     )
     files = MultipleFileField(label="Файлове", required=False)
 
     def __init__(self, *args, mission=None, **kwargs):
         super().__init__(*args, **kwargs)
+        longest = evidence_max_length()  # от „Настройки на играта“
+        self.fields["evidence"].max_length = longest
+        self.fields["evidence"].validators.append(MaxLengthValidator(longest))
+        self.fields["evidence"].widget.attrs["maxlength"] = longest
         if mission is None or not mission.is_group:
             del self.fields["teammates"]
         else:
@@ -275,6 +283,18 @@ class BadgeGiftForm(forms.Form):
 
         super().__init__(*args, **kwargs)
         self.fields["badge"].queryset = Badge.objects.filter(rule=Badge.Rule.MANUAL, is_active=True)
+
+
+class ProposalForm(forms.ModelForm):
+    """Предложение за мисия от ученик ръководител (missions/leaders.py)."""
+
+    class Meta:
+        model = MissionProposal
+        fields = ["title", "description", "criteria"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 4, "placeholder": "Какво ще правят учениците и защо е полезно"}),
+            "criteria": forms.Textarea(attrs={"rows": 2, "placeholder": "Как учителят ще разбере, че е изпълнена"}),
+        }
 
 
 class GuildTestForm(forms.ModelForm):

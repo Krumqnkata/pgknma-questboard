@@ -6,7 +6,6 @@ from rest_framework import serializers
 from accounts.models import User
 from economy.models import Privilege, Purchase
 from missions.models import Claim, EvidenceFile, Mission
-from missions.services import EVIDENCE_MAX_LENGTH
 from notifications.models import Notification
 
 
@@ -73,7 +72,8 @@ class ClaimSerializer(serializers.ModelSerializer):
 class ClaimCreateSerializer(serializers.Serializer):
     """JSON с текст или multipart/form-data с текст и файлове (полето files може да се повтаря)."""
 
-    evidence = serializers.CharField(max_length=EVIDENCE_MAX_LENGTH, required=False, allow_blank=True, default="")
+    # Дължината се проверява в missions/services.py по „Настройки на играта“.
+    evidence = serializers.CharField(required=False, allow_blank=True, default="")
     files = serializers.ListField(child=serializers.FileField(), required=False,
                                   help_text="Снимки (JPG, PNG, WebP), PDF, Word, Excel или PowerPoint.")
     teammates = serializers.CharField(max_length=400, required=False, allow_blank=True, default="",

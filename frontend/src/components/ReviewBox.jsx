@@ -5,10 +5,10 @@
 import { useState } from "react";
 import { api, app } from "../api";
 import { useAction } from "../hooks";
-
-const QUICK = ["Браво!", "Много добре!", "Липсва снимка.", "Опиши повече.", "Мини през мен."];
+import { useSession } from "../session";
 
 export default function ReviewBox({ claim, onDone }) {
+  const quick = useSession().review_comments || []; // от „Настройки на играта“
   const [comment, setComment] = useState("");
   const { run, busy } = useAction(onDone);
 
@@ -16,12 +16,12 @@ export default function ReviewBox({ claim, onDone }) {
 
   return (
     <div className="review-box">
-      <div className="quick" role="group" aria-label="Готови коментари">
-        {QUICK.map((text) => (
+      {quick.length > 0 && <div className="quick" role="group" aria-label="Готови коментари">
+        {quick.map((text) => (
           <button key={text} type="button" aria-pressed={comment === text}
             onClick={() => setComment(comment === text ? "" : text)}>{text}</button>
         ))}
-      </div>
+      </div>}
       <div className="review-actions">
         <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500}
           placeholder="Коментар към ученика (по желание)" aria-label="Коментар към ученика" />

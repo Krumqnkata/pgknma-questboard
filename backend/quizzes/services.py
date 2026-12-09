@@ -16,6 +16,7 @@ from django.utils import timezone
 from accounts.guilds import can_join, join_guild, remove_guild
 from accounts.models import MAX_GUILDS, User
 from badges.services import award_badges
+from economy.models import GameSettings
 from economy.services import _undo_xp, award_xp, level_for_xp, xp_total
 from missions.errors import GameRuleError
 from notifications.models import Notification
@@ -23,10 +24,19 @@ from notifications.services import notify
 
 from .models import Attempt, AttemptAnswer, GuildTest, Question, TestSession
 
-MIN_QUESTIONS = 3
 GRACE_SECONDS = 2          # за бавен интернет
 CODE_TRIES = 10            # грешни кода от един ученик за 10 минути
-SESSION_MINUTES = (5, 90)
+
+
+def min_questions():
+    """Колко одобрени въпроса трябват, за да се пусне тест („Настройки на играта“)."""
+    return GameSettings.load().quiz_min_questions
+
+
+def session_minutes():
+    """(най-малко, най-много) минути, за които може да се пусне тест („Настройки на играта“)."""
+    rules = GameSettings.load()
+    return rules.quiz_min_minutes, rules.quiz_max_minutes
 
 
 # ---------- Сесии (учител) ----------
@@ -36,9 +46,11 @@ def open_session(teacher, test, minutes):
         raise GameRuleError("Само учител може да пусне тест.")
     if not test.is_active:
         raise GameRuleError("Тестът не е активен.")
-    if test.approved_questions().count() < MIN_QUESTIONS:
-        raise GameRuleError(f"Тестът трябва да има поне {MIN_QUESTIONS} одобрени въпроса.")
-    minutes = max(SESSION_MINUTES[0], min(int(minutes), SESSION_MINUTES[1]))
+    needed = min_questions()
+    if test.approved_questions().count() < needed:
+        raise GameRuleError(f"Тестът трябва да има поне {needed} одобрени въпроса.")
+    shortest, longest = session_minutes()
+    minutes = max(shortest, min(int(minutes), longest))
     now = timezone.now()
     while True:
         code = f"{secrets.randbelow(1_000_000):06d}"
@@ -109,7 +121,7 @@ def start_attempt(student, code):
         if problem:
             raise GameRuleError(problem)
         questions = list(test.approved_questions())
-        if len(questions) < MIN_QUESTIONS:
+        if len(questions) < min_questions():
             raise GameRuleError("Тестът още няма достатъчно въпроси.")
         picked = random.SystemRandom().sample(questions, min(test.questions_count, len(questions)))
         allowed = sum(question.time_limit + GRACE_SECONDS for question in picked)
@@ -269,4 +281,5 @@ def save_drafts(test, drafts):
 def tests_for(student):
     """Всички активни тестове с причината, ако ученикът не може да ги реши сега."""
     tests = GuildTest.objects.filter(is_active=True).select_related("guild")
-    return [(test, why_not(student, test)) for test in tests if test.approved_questions().count() >= MIN_QUESTIONS]
+    needed = min_questions()
+    return [(test, why_not(student, test)) for test in tests if test.approved_questions().count() >= needed]

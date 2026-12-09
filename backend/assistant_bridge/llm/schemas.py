@@ -16,6 +16,7 @@ class ModelChoice(BaseModel):
 
     provider: Provider
     model: str = Field(min_length=1, max_length=100)
+    notes: str = Field(default="", max_length=2000)  # допълнителните указания на училището
 
 
 class Answered(BaseModel):

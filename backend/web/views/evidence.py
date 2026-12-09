@@ -1,19 +1,23 @@
 """
 Показва файл към доказателство – само на ученика, на отбора му, на учителите, които
-проверяват мисията, и на администратора. Файловете към мисия се виждат от всеки, който
+проверяват мисията, на администратора и (докато заявката чака) на учениците
+ръководители на гилдията. Файловете към мисия се виждат от всеки, който
 вижда самата мисия. За всички останали файлът „не съществува“ (404).
 """
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 
+from missions.leaders import can_peer_check
 from missions.models import Claim, EvidenceFile, FileKind, MissionFile
 
 
 def can_see(user, claim):
     if user.pk == claim.student_id or claim.mission.can_be_reviewed_by(user):
         return True
-    return claim.team.filter(student=user).exists()  # съотборник на капитана
+    if claim.team.filter(student=user).exists():  # съотборник на капитана
+        return True
+    return can_peer_check(user, claim)  # ученик ръководител – само докато заявката чака
 
 
 def can_see_mission(user, mission):

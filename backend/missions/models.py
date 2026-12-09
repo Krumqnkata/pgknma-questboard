@@ -15,7 +15,12 @@ from django.utils import timezone
 
 from accounts.models import Guild
 
-TEAM_LIMIT = 10  # най-многото ученици в отбор
+
+def team_limit():
+    """Най-многото ученици в отбор („Настройки на играта“)."""
+    from economy.models import GameSettings  # тук, за да няма кръгов import
+
+    return GameSettings.load().team_max_size
 
 
 class Mission(models.Model):
@@ -139,8 +144,8 @@ class Mission(models.Model):
                 errors["team_min"] = "В отбор има поне 2 ученици."
             elif not self.team_max or self.team_max < self.team_min:
                 errors["team_max"] = "Най-големият отбор не може да е по-малък от най-малкия."
-            elif self.team_max > TEAM_LIMIT:
-                errors["team_max"] = f"Най-много {TEAM_LIMIT} ученици в отбор."
+            elif self.team_max > team_limit():
+                errors["team_max"] = f"Най-много {team_limit()} ученици в отбор."
 
         if errors:
             raise ValidationError(errors)
@@ -183,6 +188,19 @@ class Claim(models.Model):
     reviewed_at = models.DateTimeField("проверена на", null=True, blank=True)
     review_comment = models.TextField("коментар на учителя", blank=True)
 
+    # Първа проверка от ученик ръководител на гилдията (missions/leaders.py). Само съвет към учителя.
+    class PeerVerdict(models.TextChoices):
+        LOOKS_GOOD = "good", "изглежда добре"
+        MISSING = "missing", "липсва нещо"
+
+    peer_verdict = models.CharField("първа проверка", max_length=10, choices=PeerVerdict.choices, blank=True)
+    peer_comment = models.CharField("коментар от първата проверка", max_length=300, blank=True)
+    peer_checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="първа проверка от", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="peer_checked_claims",
+    )
+    peer_checked_at = models.DateTimeField("първа проверка на", null=True, blank=True)
+
     class Meta:
         verbose_name = "заявка"
         verbose_name_plural = "заявки"
@@ -196,6 +214,38 @@ class Claim(models.Model):
 
     def __str__(self):
         return f"{self.student} → {self.mission}"
+
+
+class MissionProposal(models.Model):
+    """Мисия, предложена от ученик ръководител. Учител я превръща в мисия или я отказва."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "чака учител"
+        ACCEPTED = "accepted", "станала мисия"
+        DECLINED = "declined", "отказано"
+
+    guild = models.ForeignKey(Guild, verbose_name="гилдия", on_delete=models.CASCADE, related_name="proposals")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="предложена от", on_delete=models.CASCADE,
+                                related_name="mission_proposals")
+    title = models.CharField("заглавие", max_length=120)
+    description = models.TextField("описание", max_length=1500)
+    criteria = models.TextField("критерий за изпълнение", max_length=600)
+    status = models.CharField("състояние", max_length=10, choices=Status.choices, default=Status.PENDING)
+    answer = models.CharField("отговор на учителя", max_length=300, blank=True)
+    answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="отговорил", on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    answered_at = models.DateTimeField("отговорено на", null=True, blank=True)
+    mission = models.ForeignKey(Mission, verbose_name="мисия", on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="proposals")
+    created_at = models.DateTimeField("предложено на", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "предложение за мисия"
+        verbose_name_plural = "предложения за мисии"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.title} ({self.guild})"
 
 
 class DeadlineExtension(models.Model):

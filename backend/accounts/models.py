@@ -13,6 +13,7 @@ from .colors import DEFAULT_COLORS, color_problem
 
 
 MAX_GUILDS = 2  # в най-много толкова гилдии е един ученик
+MAX_STUDENT_LEADERS = 3  # ученици ръководители на една гилдия
 
 
 class Guild(models.Model):
@@ -50,6 +51,14 @@ class Guild(models.Model):
         limit_choices_to={"role": "teacher", "is_active": True},
         help_text="Учителите, към които учениците се обръщат за гилдията. Един учител може да отговаря за няколко.",
     )
+    # Гилдия „от ученици за ученици“: учениците ръководители предлагат мисии и правят
+    # първа проверка на заявките. Точки не дават – XP идва само след решение на учител.
+    student_leaders = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, verbose_name="ученици ръководители", blank=True, related_name="led_student_guilds",
+        limit_choices_to={"role": "student", "is_active": True},
+        help_text=f"До {MAX_STUDENT_LEADERS} членове на гилдията. Предлагат мисии и правят първа проверка на "
+                  "заявките по мисиите на гилдията. Не дават XP и монети.",
+    )
 
     class Meta:
         verbose_name = "гилдия"
@@ -73,6 +82,12 @@ class Guild(models.Model):
     @property
     def active_leaders(self):
         return [user for user in self.leaders.all() if user.is_active and user.is_teacher]
+
+    @property
+    def active_student_leaders(self):
+        """Учениците ръководители, които още са активни и членове на гилдията."""
+        return [user for user in self.student_leaders.all()
+                if user.is_active and user.is_student and self.pk in user.guild_ids]
 
 
 class SchoolClass(models.Model):

@@ -11,9 +11,8 @@ from django.utils import timezone
 
 from missions.errors import GameRuleError
 
-from .models import MAX_GUILDS, User
+from .models import MAX_GUILDS, Guild, User
 
-MAIN_CHANGE_DAYS = 30
 
 
 def can_join(student, guild_id):
@@ -52,11 +51,25 @@ def leave_guild(student, guild):
             raise GameRuleError("Не си в тази гилдия.")
 
 
+def student_led_guilds(user):
+    """Гилдиите, които ученикът води като ученик ръководител (само ако още е член и е активен)."""
+    if not (user.is_authenticated and user.is_student and user.is_active):
+        return []
+    return [guild for guild in Guild.objects.filter(student_leaders=user) if guild.pk in user.guild_ids]
+
+
+def main_change_days():
+    """През колко дни ученикът може да размени основната и втората си гилдия („Настройки на играта“)."""
+    from economy.models import GameSettings  # тук, за да няма кръгов import
+
+    return GameSettings.load().guild_change_days
+
+
 def next_main_change(student):
     """Кога може пак да смени основната гилдия; None – веднага."""
     if student.main_guild_changed_at is None:
         return None
-    moment = student.main_guild_changed_at + timedelta(days=MAIN_CHANGE_DAYS)
+    moment = student.main_guild_changed_at + timedelta(days=main_change_days())
     return moment if moment > timezone.now() else None
 
 
@@ -67,7 +80,7 @@ def make_main(student, guild):
             raise GameRuleError("Само втората ти гилдия може да стане основна.")
         wait = next_main_change(student)
         if wait:
-            raise GameRuleError(f"Основната гилдия се сменя веднъж на {MAIN_CHANGE_DAYS} дни. "
+            raise GameRuleError(f"Основната гилдия се сменя веднъж на {main_change_days()} дни. "
                                 f"Следващата смяна е възможна от {timezone.localtime(wait):%d.%m.%Y}.")
         student.guild, student.second_guild = student.second_guild, student.guild
         student.main_guild_changed_at = timezone.now()

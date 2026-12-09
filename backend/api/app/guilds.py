@@ -6,14 +6,15 @@
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 
-from accounts.guilds import MAIN_CHANGE_DAYS, leave_guild, make_main, next_main_change
+from accounts.guilds import leave_guild, main_change_days, make_main, next_main_change, student_led_guilds
 from accounts.models import Guild, User
 from assistant_bridge.services import AssistantError, draft_questions
 from missions.errors import GameRuleError
+from missions.leaders import proposal_json, proposals_for
 from quizzes.models import Attempt, GuildTest, Question, TestSession
 from quizzes.services import (
     answer_question, close_session, current_question, finish_expired, note_left_page, open_session, save_drafts,
-    start_attempt, tests_for, void_attempt,
+    min_questions, session_minutes, start_attempt, tests_for, void_attempt,
 )
 from web.forms import GuildTestForm, QuestionDraftForm, QuestionForm
 
@@ -22,7 +23,7 @@ from .forms import form_errors, form_schema
 
 
 def _guilds_with_members():
-    return Guild.objects.prefetch_related("leaders").annotate(
+    return Guild.objects.prefetch_related("leaders", "student_leaders").annotate(
         member_count=Count("members", filter=Q(members__role=STUDENT, members__is_active=True), distinct=True)
         + Count("second_members", filter=Q(second_members__role=STUDENT, second_members__is_active=True), distinct=True)
     ).order_by("name")
@@ -53,11 +54,14 @@ def guild_list(request):
     guilds = sorted(_guilds_with_members(),
                     key=lambda g: (g.pk != student.guild_id, g.pk != student.second_guild_id, g.name))
     running = Attempt.objects.filter(student=student, status=Attempt.Status.RUNNING).select_related("test").first()
+    led = {guild.pk for guild in student_led_guilds(student)}
     return done(
         guilds=[{
             **guild_json(guild),
             "members": guild.member_count,
             "leaders": [person.get_full_name() or "учител" for person in guild.active_leaders],
+            "student_leaders": [person.nickname for person in guild.active_student_leaders],
+            "i_lead": guild.pk in led,
             "is_main": guild.pk == student.guild_id,
             "is_second": guild.pk == student.second_guild_id,
             "tests": tests.get(guild.pk, []),
@@ -66,7 +70,7 @@ def guild_list(request):
                   Attempt.objects.filter(student=student).select_related("test", "test__guild")[:8]],
         running={"id": running.pk, "test": running.test.title} if running else None,
         next_main_change=iso(next_main_change(student)),
-        main_change_days=MAIN_CHANGE_DAYS,
+        main_change_days=main_change_days(),
     )
 
 
@@ -77,7 +81,8 @@ def _teacher_guilds(request):
     for guild in _guilds_with_members():
         leaders = guild.active_leaders
         rows.append({**guild_json(guild), "members": guild.member_count,
-                     "leaders": ["вие" if person == teacher else full_name(person) for person in leaders]})
+                     "leaders": ["вие" if person == teacher else full_name(person) for person in leaders],
+                     "student_leaders": [person.nickname for person in guild.active_student_leaders]})
         if teacher in leaders:
             members = User.objects.filter(Q(guild=guild) | Q(second_guild=guild), role=STUDENT, is_active=True) \
                 .select_related("school_class").order_by("school_class__name", "first_name", "last_name")
@@ -91,7 +96,8 @@ def _teacher_guilds(request):
                              for attempt in Attempt.objects.filter(test__guild=guild).exclude(
                                  status=Attempt.Status.RUNNING).select_related("student__school_class", "test")[:8]],
             })
-    return done(guilds=rows, mine=mine)
+    proposals = proposals_for(teacher).order_by("created_at")
+    return done(guilds=rows, mine=mine, proposals=[proposal_json(item) for item in proposals])
 
 
 @endpoint(["POST"], roles=[STUDENT])
@@ -181,6 +187,8 @@ def test_list(request):
         sessions=[{"id": item.pk, "test": item.test.title, "guild": str(item.test.guild), "code": item.code,
                    "opened_at": iso(item.opened_at), "is_open": item.is_open, "attempts": item.attempts_count}
                   for item in sessions],
+        minutes=dict(zip(("min", "max"), session_minutes())),
+        min_questions=min_questions(),
     )
 
 
@@ -211,6 +219,7 @@ def test_edit(request, pk):
         settings_form=form_schema(GuildTestForm(instance=test)),
         question_form=form_schema(QuestionForm(instance=Question(test=test))),
         draft_form=form_schema(QuestionDraftForm()),
+        min_questions=min_questions(),
     )
 
 
@@ -267,8 +276,9 @@ def question_action(request, pk, question):
 def session_open(request, pk):
     test = get_object_or_404(GuildTest, pk=pk)
     minutes = str(request.data.get("minutes", ""))
-    if not minutes.isdigit() or not 5 <= int(minutes) <= 90:
-        return problem("Изберете за колко минути да е пуснат тестът (от 5 до 90).")
+    shortest, longest = session_minutes()
+    if not minutes.isdigit() or not shortest <= int(minutes) <= longest:
+        return problem(f"Изберете за колко минути да е пуснат тестът (от {shortest} до {longest}).")
     try:
         session = open_session(request.user, test, int(minutes))
     except GameRuleError as error:

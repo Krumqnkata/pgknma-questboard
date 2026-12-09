@@ -21,6 +21,7 @@ class Progress:
     level: int = 0
     purchases: int = 0
     streak: int = 0
+    leads: int = 0  # на колко гилдии е ученик ръководител
 
     def value_for(self, badge):
         """Докъде е стигнал ученикът по правилото на значката."""
@@ -38,10 +39,13 @@ class Progress:
             return self.purchases
         if badge.rule == Badge.Rule.STREAK:
             return self.streak
+        if badge.rule == Badge.Rule.LEADER:
+            return self.leads
         return 0
 
 
 def progress_for(student):
+    from accounts.guilds import student_led_guilds
     from economy.services import level_for_xp, streak_weeks, xp_total  # тук, за да няма кръгов import
     from missions.models import Claim
 
@@ -57,6 +61,7 @@ def progress_for(student):
         level=level.number if level else 0,
         purchases=student.purchases.filter(claim__isnull=True).count(),  # спечеленото от мисия не е покупка
         streak=streak_weeks(student),
+        leads=len(student_led_guilds(student)),
     )
 
 

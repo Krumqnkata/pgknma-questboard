@@ -142,7 +142,8 @@
 .claim-head h3 { margin: 0 0 0.15rem; }
 .claim-head a { color: var(--ink); }
 .claim-head a:hover h3 { color: var(--accent); }
-.claim-head .xp-pill { color: var(--xp-ink); background: var(--xp-bg); }
+/* И в тъмния вид: иначе правилото за тъмния .xp-pill дава тъмен текст на тъмен фон */
+.claim-head .xp-pill, :root[data-theme="dark"] .claim-head .xp-pill { color: var(--xp-ink); background: var(--xp-bg); }
 .pick { padding-top: 0.25rem; }
 .pick input { width: 1.35rem; height: 1.35rem; }
 .criteria-line { margin-top: 0.75rem; font-size: 0.9rem; color: var(--ink-soft); }
@@ -268,3 +269,14 @@ tr.gap td { padding: 0.2rem; text-align: center; color: var(--ink-soft); backgro
 
 .look { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
 .look-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-top: 1rem; }
+
+/* Ученик ръководител на гилдия (pages/GuildLead.jsx) и първата проверка при учителя */
+.lead-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.proposal-list { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.proposal-list .tile { display: grid; gap: 0.25rem; }
+.member-list { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0; list-style: none; }
+.member-list li { display: flex; gap: 0.45rem; align-items: center; font-weight: 700; }
+.peer-note { padding: 0.6rem 0.85rem; border-radius: var(--r-small); background: var(--sunken); }
+.peer-note.peer-good { background: var(--ok-bg); }
+.peer-note.peer-missing { background: var(--wait-bg); }
+@media (max-width: 760px) { .lead-cols { grid-template-columns: 1fr; } }

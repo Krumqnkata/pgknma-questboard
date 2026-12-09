@@ -4,6 +4,7 @@
 
 Тук няма правила на играта: те са в missions/services.py и missions/deadlines.py.
 """
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -15,6 +16,7 @@ from economy.models import GameSettings
 from missions.deadlines import (
     apply_extensions, can_submit, deadline_for, missions_to_extend, unused_passes, use_pass, why_not_extend, with_extension,
 )
+from missions.leaders import accept_proposal, proposal_json
 from missions.models import Claim, Mission
 from missions.services import (
     GameRuleError, leave_team, missions_for_student, missions_reviewed_by, open_first, submit_claim, visible_to,
@@ -26,6 +28,7 @@ from .common import (
     student_for_teacher,
 )
 from .forms import form_errors, form_schema
+from .leaders import proposal_for_teacher
 
 
 @endpoint(["GET"], roles=[STUDENT, TEACHER])
@@ -227,8 +230,20 @@ def mission_create(request):
     if request.GET.get("kind") == "homework":
         form = HomeworkForm(data, files, instance=Mission(created_by=request.user, kind=Mission.Kind.HOMEWORK))
         return _save(request, form, "Домашната „{title}“ е зададена.")
-    form = MissionForm(data, files, instance=Mission(created_by=request.user))
-    return _save(request, form, "Мисията „{title}“ е публикувана.")
+    proposal = proposal_for_teacher(request)  # ?proposal=<номер>: мисия от предложение на ученик ръководител
+    if proposal is None:
+        form = MissionForm(data, files, instance=Mission(created_by=request.user))
+        return _save(request, form, "Мисията „{title}“ е публикувана.")
+    initial = {"title": proposal.title, "description": proposal.description, "criteria": proposal.criteria,
+               "guild": proposal.guild_id}
+    form = MissionForm(data, files, instance=Mission(created_by=request.user), initial=initial)
+    with transaction.atomic():
+        response = _save(request, form, "Мисията „{title}“ е публикувана. Ученикът ще види, че предложението му е прието.")
+        if request.method == "POST" and response.status_code == 200:
+            accept_proposal(request.user, proposal, Mission.objects.get(pk=response.data["id"]))
+    if request.method == "GET":
+        response.data["proposal"] = proposal_json(proposal)
+    return response
 
 
 @endpoint(["GET", "POST"], roles=[TEACHER])

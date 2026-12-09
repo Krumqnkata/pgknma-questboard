@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 
+from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
@@ -14,9 +15,11 @@ from unfold.decorators import action
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 from unfold.widgets import UnfoldAdminColorInputWidget
 
+from badges.services import award_badges
+
 from .colors import DEFAULT_COLORS
 from .importer import COLUMNS, import_users
-from .models import Guild, LoginAttempt, NicknameChange, SchoolClass, User
+from .models import MAX_STUDENT_LEADERS, Guild, LoginAttempt, NicknameChange, SchoolClass, User
 
 # Ролите са в полето User.role, затова групите на Django не ни трябват.
 admin.site.unregister(Group)
@@ -129,14 +132,31 @@ def _passwords_csv(created):
     return f"data:text/csv;charset=utf-8;base64,{data}"
 
 
+class GuildAdminForm(forms.ModelForm):
+    class Meta:
+        model = Guild
+        fields = "__all__"
+
+    def clean_student_leaders(self):
+        """Учениците ръководители са членове на гилдията и са най-много MAX_STUDENT_LEADERS."""
+        chosen = self.cleaned_data.get("student_leaders") or []
+        if len(chosen) > MAX_STUDENT_LEADERS:
+            raise forms.ValidationError(f"Най-много {MAX_STUDENT_LEADERS} ученици ръководители.")
+        outside = [str(user) for user in chosen if not self.instance.pk or self.instance.pk not in user.guild_ids]
+        if outside:
+            raise forms.ValidationError("Не са членове на гилдията: " + ", ".join(outside) + ".")
+        return chosen
+
+
 @admin.register(Guild)
 class GuildAdmin(ModelAdmin):
+    form = GuildAdminForm
     list_display = ["name", "swatch", "icon", "leader_names", "description"]
-    filter_horizontal = ["leaders"]
+    filter_horizontal = ["leaders", "student_leaders"]
     actions = ["default_colors"]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("leaders")
+        return super().get_queryset(request).prefetch_related("leaders", "student_leaders")
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         if db_field.name == "color":
@@ -157,7 +177,15 @@ class GuildAdmin(ModelAdmin):
 
     @admin.display(description="отговорници")
     def leader_names(self, guild):
-        return ", ".join(user.get_full_name() or user.email for user in guild.active_leaders) or "няма"
+        teachers = [user.get_full_name() or user.email for user in guild.active_leaders]
+        students = [user.nickname for user in guild.active_student_leaders]
+        return ", ".join(teachers + students) or "няма"
+
+    def save_related(self, request, form, formsets, change):
+        """Новите ученици ръководители веднага получават значката „Ръководител“."""
+        super().save_related(request, form, formsets, change)
+        for student in form.instance.active_student_leaders:
+            award_badges(student)
 
 
 @admin.register(SchoolClass)

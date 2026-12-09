@@ -73,7 +73,8 @@ export default function Guilds() {
                   </header>
                   <p className="muted small">{guild.description}</p>
                   <p className="small"><strong>{guild.members}</strong> ученици
-                    {guild.leaders.length > 0 && <>. Отговаря: <strong>{guild.leaders.join(", ")}</strong></>}</p>
+                    {guild.leaders.length > 0 && <>. Отговаря: <strong>{guild.leaders.join(", ")}</strong></>}
+                    {guild.student_leaders.length > 0 && <>. Водят я: <strong>{guild.student_leaders.join(", ")}</strong></>}</p>
                   {guild.tests.length ? guild.tests.map((test) => (
                     <div className="guild-test" key={test.id}>
                       <strong>{test.title}</strong>
@@ -84,6 +85,7 @@ export default function Guilds() {
                   )) : <p className="muted small">Още няма тест за тази гилдия.</p>}
                   {(guild.is_main || guild.is_second) && (
                     <div className="guild-actions">
+                      {guild.i_lead && <Link className="btn btn-small" to={`/guilds/${guild.id}/lead/`}>Ръководство</Link>}
                       {guild.is_second && !data.next_main_change && (
                         <button type="button" className="btn btn-outline btn-small" disabled={busy} onClick={() => post(guild, "main")}>
                           Направи основна</button>

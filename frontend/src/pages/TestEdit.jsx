@@ -37,7 +37,7 @@ export default function TestEdit() {
                       <button type="button" className="btn btn-danger btn-small" disabled={busy} onClick={() => act(question, "delete")}>Изтрий</button>
                     </div>
                   </div>
-                )) : <p className="muted">Още няма въпроси. Трябват поне 3 одобрени, за да се пусне тестът.</p>}
+                )) : <p className="muted">Още няма въпроси. Трябват поне {data.min_questions} одобрени, за да се пусне тестът.</p>}
               </section>
               <section className="panel">
                 <h2>Нов въпрос</h2>

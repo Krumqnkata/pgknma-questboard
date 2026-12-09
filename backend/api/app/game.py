@@ -24,6 +24,7 @@ from economy.services import (
 )
 from economy.words import coins_text
 from missions.deadlines import apply_extensions, with_extension
+from missions.leaders import peer_check_json
 from missions.models import Claim, Mission
 from missions.services import GameRuleError, missions_for_student
 from notifications.models import Notification
@@ -121,7 +122,8 @@ def home(request):
 @endpoint(["GET"], roles=[TEACHER])
 def review_list(request):
     claims = list(with_extension(pending_claims_for(request.user)).select_related(
-        "mission", "student__school_class").prefetch_related("files", "team__student__school_class").order_by("submitted_at"))
+        "mission", "student__school_class", "peer_checked_by").prefetch_related(
+        "files", "team__student__school_class").order_by("submitted_at"))
     return done(
         cycle=cycle_json(teacher_cycle(request.user, len(claims))),
         claims=[{
@@ -131,6 +133,7 @@ def review_list(request):
             "student": student_for_teacher(claim.student),
             "team": [student_for_teacher(member.student) for member in claim.team.all()],
             "is_extended": claim.is_extended,
+            "peer": peer_check_json(claim),  # първа проверка от ученик ръководител
         } for claim in claims],
     )
 

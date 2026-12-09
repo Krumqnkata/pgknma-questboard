@@ -71,6 +71,12 @@ export default function Review() {
                     {claim.evidence && <p className="evidence"><Linkify text={claim.evidence} /></p>}
                     <Files files={claim.files} />
                     <p className="criteria-line"><strong>Критерий:</strong> {claim.mission.criteria}</p>
+                    {claim.peer && (
+                      <p className={`peer-note small peer-${claim.peer.verdict}`}>
+                        <strong>Първа проверка от {claim.peer.by || "ученик ръководител"}:</strong> {claim.peer.label}
+                        {claim.peer.comment && <>. „{claim.peer.comment}“</>}
+                      </p>
+                    )}
                     <ReviewBox claim={claim} onDone={state.reload} />
                   </article>
                 ))}

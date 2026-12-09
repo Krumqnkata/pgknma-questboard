@@ -4,7 +4,7 @@
  * Нищо не се публикува без учителя.
  */
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, app } from "../api";
 import { useData, useTitle } from "../hooks";
 import { useSession } from "../session";
@@ -54,7 +54,11 @@ export default function MissionForm({ homework = false, edit = false }) {
   const navigate = useNavigate();
   const { assistant_enabled: assistantOn } = useSession();
   const [preset, setPreset] = useState(null);
-  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${homework ? "?kind=homework" : ""}`);
+  // ?proposal=<номер>: мисия от предложение на ученик ръководител (формата идва попълнена)
+  const [params] = useSearchParams();
+  const proposal = !edit && !homework ? params.get("proposal") : null;
+  const query = homework ? "?kind=homework" : proposal ? `?proposal=${encodeURIComponent(proposal)}` : "";
+  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${query}`);
   const state = useData(url);
   const title = edit ? "Редакция" : homework ? "Нова домашна" : "Нова мисия";
   useTitle(title);
@@ -63,7 +67,9 @@ export default function MissionForm({ homework = false, edit = false }) {
     <Page state={state}>
       {(data) => (
         <>
-          <PageHead title={title} text={edit ? data.title : "Учениците ще я видят веднага след публикуване."}
+          <PageHead title={title} text={edit ? data.title : data.proposal
+            ? `По предложение на ${data.proposal.by} за гилдия ${data.proposal.guild.name}. Изберете XP и срок.`
+            : "Учениците ще я видят веднага след публикуване."}
             back={edit ? { to: `/missions/${id}/`, label: "Към мисията" } : { to: "/missions/", label: "Моите мисии" }} />
           <div className="mission-layout">
             <section className="panel">

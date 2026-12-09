@@ -10,6 +10,7 @@ Django форма → JSON за браузъра.
 from datetime import datetime
 
 from django.utils import timezone
+from django.utils.html import strip_tags
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -45,13 +46,24 @@ def _value(value):
     return str(getattr(value, "pk", value))
 
 
+def plain_help(text):
+    """
+    Помощният текст като обикновен текст. Django понякога го дава като HTML
+    (правилата за паролата са списък <ul><li>), а сайтът показва само текст.
+    """
+    text = str(text or "")
+    if "<" not in text:
+        return text
+    return " ".join(strip_tags(text.replace("</li>", " ")).split())
+
+
 def field_schema(bound):
     field = bound.field
     kind = WIDGETS.get(bound.widget_type, "text")
     item = {
         "name": bound.name,
         "label": str(bound.label or ""),
-        "help": str(field.help_text or ""),
+        "help": plain_help(field.help_text),
         "required": field.required,
         "type": kind,
         "value": [] if kind == "files" else _value(bound.value()),

@@ -77,17 +77,22 @@ def user_json(user):
 def session_json(request):
     user = request.user
     counts = {}
+    rules = GameSettings.load()
+    extra = {}
     if user.is_authenticated and user.is_teacher:
         counts["review"] = pending_claims_for(user).count()
+    if user.is_authenticated and (user.is_teacher or user.is_admin_role):
+        extra["review_comments"] = rules.review_comment_list()  # готовите коментари при проверка
     if user.is_authenticated and user.is_student:
         counts["notifications"] = unread_count(user)
     return {
         "user": user_json(user),
         "school": school_info(),
-        "assistant_enabled": GameSettings.load().assistant_enabled,
+        "assistant_enabled": rules.assistant_enabled,
         "guild_styles": [guild_style(guild) for guild in Guild.objects.all()],  # цветовете на всяка гилдия
         "counts": counts,
         "time_zone": settings.TIME_ZONE,
+        **extra,
     }
 
 
@@ -148,7 +153,9 @@ def password_change(request):
 def landing(request):
     """Началната страница за гости. Само общи числа, без лични данни."""
     mission = missions_for_student().order_by("-created_at").first()
+    rules = GameSettings.load()
     return done(
+        texts={"title": rules.landing_title, "text": rules.landing_text, "steps": rules.landing_steps()},
         mission={"title": mission.title, "guild": mission.guild.name if mission.guild else mission.subject,
                  "xp": mission.xp, "deadline": iso(mission.deadline)} if mission else None,
         guilds=[guild_json(guild) for guild in Guild.objects.all()],

@@ -1,7 +1,7 @@
 """Адресите на API-то за уеб приложението: /api/app/... (виж __init__.py)."""
 from django.urls import path
 
-from . import game, guilds, missions, reports, session
+from . import game, guilds, leaders, missions, reports, session
 
 urlpatterns = [
     # Вход и общи данни
@@ -46,6 +46,10 @@ urlpatterns = [
     path("guilds/", guilds.guild_list, name="app-guilds"),
     path("guilds/<int:pk>/main/", guilds.guild_main, name="app-guild-main"),
     path("guilds/<int:pk>/leave/", guilds.guild_leave, name="app-guild-leave"),
+    path("guilds/<int:pk>/lead/", leaders.guild_lead, name="app-guild-lead"),
+    path("guilds/<int:pk>/propose/", leaders.guild_propose, name="app-guild-propose"),
+    path("claims/<int:pk>/peer/", leaders.claim_peer, name="app-claim-peer"),
+    path("proposals/<int:pk>/decline/", leaders.proposal_decline, name="app-proposal-decline"),
     path("tests/start/", guilds.test_start, name="app-test-start"),
     path("tests/attempt/<int:pk>/", guilds.test_attempt, name="app-test-attempt"),
     path("tests/attempt/<int:pk>/left/", guilds.test_left, name="app-test-left"),

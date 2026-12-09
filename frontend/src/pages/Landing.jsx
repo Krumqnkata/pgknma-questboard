@@ -12,11 +12,8 @@ import LevelRing from "../components/LevelRing";
 import SchoolBoard from "../components/SchoolBoard";
 import { GuildChip, Loading } from "../components/ui";
 
-const STEPS = [
-  { icon: "flag", title: "Учителят пуска мисия", text: "Описание, гилдия, опит и ясен критерий. Асистентът може да предложи чернова." },
-  { icon: "check", title: "Ученикът я изпълнява", text: "И заявява изпълнението с доказателство: текст, връзка, снимка или файл." },
-  { icon: "gift", title: "Учителят потвърждава", text: "Опитът идва веднага, а монетите по курс и със седмичен лимит. С тях се взимат награди." },
-];
+// Текстовете на стъпките са от „Настройки на играта“, а иконите са тук.
+const STEP_ICONS = ["flag", "check", "gift"];
 
 export default function Landing() {
   useTitle("Мисии в училищния живот");
@@ -33,12 +30,8 @@ export default function Landing() {
       <section className="hero">
         <div className="hero-copy">
           {school?.logo_url && <img className="school-logo" src={school.logo_url} alt={`Лого на ${school.name || "училището"}`} />}
-          <h1 className="hero-title">Училищният живот като игра</h1>
-          <p className="hero-text">
-            Учителите пускат мисии, учениците ги изпълняват и печелят опит, нива и монети.
-            С монетите си взимат привилегии като удължен срок или подсказка от асистента.
-            Платформата върви успоредно с оценяването и не го замества.
-          </p>
+          <h1 className="hero-title">{data.texts.title}</h1>
+          <p className="hero-text">{data.texts.text}</p>
           <div className="form-actions">
             <Link className="btn btn-big" to="/login/">Вход</Link>
             <a className="btn btn-big btn-outline" href="#kak-raboti">Как работи</a>
@@ -75,9 +68,9 @@ export default function Landing() {
       <section className="section" id="kak-raboti">
         <h2>Как работи</h2>
         <ol className="how">
-          {STEPS.map((step) => (
-            <li key={step.title} className="tile">
-              <span className="how-icon" aria-hidden="true"><Icon name={step.icon} size={22} /></span>
+          {data.texts.steps.map((step, index) => (
+            <li key={index} className="tile">
+              <span className="how-icon" aria-hidden="true"><Icon name={STEP_ICONS[index]} size={22} /></span>
               <h3>{step.title}</h3>
               <p className="muted">{step.text}</p>
             </li>

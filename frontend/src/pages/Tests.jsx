@@ -10,8 +10,9 @@ import { useAction, useData, useTitle } from "../hooks";
 import { GuildChip, Page, PageHead, Status, Table } from "../components/ui";
 import { GuildTabs } from "./TeacherGuilds";
 
-function OpenTest({ test }) {
-  const [minutes, setMinutes] = useState("15");
+// limits: от „Настройки на играта“ – колко минути може да е пуснат тестът и колко въпроса трябват
+function OpenTest({ test, limits }) {
+  const [minutes, setMinutes] = useState(String(Math.min(Math.max(15, limits.minutes.min), limits.minutes.max)));
   const navigate = useNavigate();
   const { run, busy } = useAction();
   async function open(event) {
@@ -22,9 +23,9 @@ function OpenTest({ test }) {
   return (
     <form className="open-form" onSubmit={open}>
       <label className="sr-only" htmlFor={`minutes-${test.id}`}>Минути</label>
-      <input id={`minutes-${test.id}`} type="number" min="5" max="90" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+      <input id={`minutes-${test.id}`} type="number" min={limits.minutes.min} max={limits.minutes.max} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
       <span className="small muted">мин</span>
-      <button type="submit" className="btn btn-small" disabled={busy || !test.is_active || test.ready < 3}>Пусни</button>
+      <button type="submit" className="btn btn-small" disabled={busy || !test.is_active || test.ready < limits.min_questions}>Пусни</button>
     </form>
   );
 }
@@ -52,7 +53,7 @@ export default function Tests() {
                     <td><GuildChip guild={test.guild} /></td>
                     <td>{test.ready}{test.drafts > 0 && <> <Status status="pending">{test.drafts} чернови</Status></>}</td>
                     <td className="small">{test.questions_count} по {test.seconds} s, {test.pass_percent}%{test.xp > 0 && `, ${test.xp} XP`}</td>
-                    <td><OpenTest test={test} /></td>
+                    <td><OpenTest test={test} limits={data} /></td>
                   </tr>
                 ))}
               </tbody>

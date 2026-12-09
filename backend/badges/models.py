@@ -22,6 +22,7 @@ class Badge(models.Model):
         STREAK = "streak", "Поредни седмици с изпълнена мисия"
         MANUAL = "manual", "Дава се от учител"
         MISSION = "mission", "Дава се от мисия"
+        LEADER = "leader", "Ученик ръководител на гилдия"
 
     class Icon(models.TextChoices):
         FLAG = "flag", "Флаг"

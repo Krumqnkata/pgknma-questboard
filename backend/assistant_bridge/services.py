@@ -19,7 +19,7 @@ from accounts.models import Guild
 from badges.models import Badge
 from economy.models import GameSettings, Purchase
 from missions.deadlines import can_submit
-from missions.models import TEAM_LIMIT
+from missions.models import team_limit
 from missions.services import GameRuleError
 from timetable import queries
 
@@ -131,7 +131,7 @@ def draft_mission(teacher, idea):
         "guilds": [{"name": g.name, "description": g.description} for g in guilds],
         "max_xp": GameSettings.load().max_xp_per_mission,
         "badges": [{"name": b.name, "description": b.description} for b in badges],
-        "team_limit": TEAM_LIMIT,
+        "team_limit": team_limit(),
     })
     log.finish(True, provider=draft.get("provider", ""))
 

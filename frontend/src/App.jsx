@@ -10,6 +10,7 @@ import { LoadError, Loading } from "./components/ui";
 import { useSession } from "./session";
 import Assistant from "./pages/Assistant";
 import Guilds from "./pages/Guilds";
+import GuildLead from "./pages/GuildLead";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Leaderboard from "./pages/Leaderboard";
@@ -102,6 +103,7 @@ export default function App() {
         <Route path="rewards" element={<Only roles={T}><Rewards /></Only>} />
 
         <Route path="guilds" element={<Only roles={ST}><ByRole student={<Guilds />} teacher={<TeacherGuilds />} /></Only>} />
+        <Route path="guilds/:id/lead" element={<Only roles={S}><GuildLead /></Only>} />
         <Route path="tests" element={<Only roles={T}><Tests /></Only>} />
         <Route path="tests/new" element={<Only roles={T}><TestCreate /></Only>} />
         <Route path="tests/:id" element={<Only roles={T}><TestEdit /></Only>} />

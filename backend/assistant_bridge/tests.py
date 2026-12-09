@@ -288,12 +288,12 @@ class ChosenModelTests(TestCase):
     def test_empty_model_means_recommended(self):
         rules = GameSettings.load()
         rules.llm_provider, rules.llm_model = "gemini", ""
-        self.assertEqual(rules.assistant_model(), {"provider": "gemini", "model": "gemini-3.5-flash-lite"})
+        self.assertEqual(rules.assistant_model(), {"provider": "gemini", "model": "gemini-3.5-flash-lite", "notes": ""})
 
     def test_typed_model_is_used(self):
         rules = GameSettings.load()
         rules.llm_provider, rules.llm_model = "openai", "  gpt-модел "
-        self.assertEqual(rules.assistant_model(), {"provider": "openai", "model": "gpt-модел"})
+        self.assertEqual(rules.assistant_model(), {"provider": "openai", "model": "gpt-модел", "notes": ""})
 
     def test_only_the_chosen_model_is_used(self):
         from . import client

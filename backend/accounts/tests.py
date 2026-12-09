@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .models import Guild, SchoolClass, User
-from .testing import app
+from .testing import AppClientMixin, app
 
 
 class GuildSeedTests(TestCase):
@@ -341,3 +341,16 @@ class LoginLockoutTests(TestCase):
         self.assertEqual(client_ip(request), "127.0.0.1")  # без прокси заглавката може да е подправена
         with override_settings(BEHIND_PROXY=True):
             self.assertEqual(client_ip(request), "1.2.3.4")  # адресът, добавен от нашия прокси
+
+
+class PasswordHelpTests(AppClientMixin, TestCase):
+    """Правилата за паролата идват от Django като HTML списък, а сайтът показва само текст."""
+
+    def test_password_rules_are_plain_text(self):
+        from accounts.testing import make_student
+
+        self.client.force_login(make_student())
+        fields = {field["name"]: field for field in self.get_ok("password/")["form"]["fields"]}
+        help_text = fields["new_password1"]["help"]
+        self.assertNotIn("<", help_text)
+        self.assertIn("8 символа.", help_text)

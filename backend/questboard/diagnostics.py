@@ -22,7 +22,6 @@ from economy.services import owned_cosmetics, points_out_of_step, recount_points
 from missions.models import Claim, DeadlineExtension, Mission
 from missions.services import claims_to_decide
 
-WAITING_DAYS = 3
 
 
 @dataclass
@@ -74,7 +73,8 @@ def find_problems():
     """Всички намерени проблеми. Празен списък – всичко е наред."""
     now = timezone.now()
     students = User.objects.filter(role=User.Role.STUDENT, is_active=True)
-    late = claims_to_decide().filter(submitted_at__lt=now - timedelta(days=WAITING_DAYS))
+    waiting_days = GameSettings.load().claim_waiting_days
+    late = claims_to_decide().filter(submitted_at__lt=now - timedelta(days=waiting_days))
     abandoned = claims_to_decide().filter(mission__created_by__is_active=False).exclude(
         mission__reviewers__is_active=True)
     small_teams = claims_to_decide().filter(mission__is_group=True).annotate(size=Count("team") + 1).filter(
@@ -89,7 +89,7 @@ def find_problems():
     found = [
         Problem("abandoned_claims", "Заявки, които никой не може да провери", abandoned.distinct().count(),
                 "Авторът на мисията вече не е активен и няма заместник. Добавете заместник към мисията.", claims_link),
-        Problem("late_claims", f"Заявки, чакащи над {WAITING_DAYS} дни", late.count(),
+        Problem("late_claims", f"Заявки, чакащи над {waiting_days} дни", late.count(),
                 "Напомнете на учителите или добавете заместници към мисиите.", claims_link),
         Problem("claims_without_xp", "Потвърдени заявки без начислен XP", no_xp.count(),
                 "Състоянието е променено извън правилата на играта. Прегледайте заявките.",

@@ -62,7 +62,7 @@ def make_hint(request: HintRequest) -> HintResponse:
             f"Критерий за изпълнение: {mission.criteria}")
 
     def ask(provider):
-        hint = provider.text(prompts.HINT, user)
+        hint = provider.text(prompts.with_notes(prompts.HINT, request.notes), user)
         if not hint:
             raise ProviderError("празен отговор")
         return hint
@@ -163,7 +163,7 @@ def answer_query(request: AnswerRequest) -> AnswerResponse:
             f"Данни:\n{json.dumps(request.data, ensure_ascii=False, indent=1)}")
 
     def ask(provider):
-        answer = provider.text(prompts.QUERY_ANSWER, with_history(request, user))
+        answer = provider.text(prompts.with_notes(prompts.QUERY_ANSWER, request.notes), with_history(request, user))
         if not answer:
             raise ProviderError("празен отговор")
         return answer

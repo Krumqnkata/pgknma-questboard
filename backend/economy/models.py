@@ -25,6 +25,18 @@ from .words import coins_text
 LOGO_MAX_BYTES = 1024 * 1024
 
 
+# Текстовете по подразбиране в „Настройки на играта“ (администраторът ги сменя)
+REVIEW_COMMENTS = "Браво!\nМного добре!\nЛипсва снимка.\nОпиши повече.\nМини през мен."
+LANDING_TITLE = "Училищният живот като игра"
+LANDING_TEXT = ("Учителите пускат мисии, учениците ги изпълняват и печелят опит, нива и монети. "
+                "С монетите си взимат привилегии като удължен срок или подсказка от асистента. "
+                "Платформата върви успоредно с оценяването и не го замества.")
+STEPS = [
+    ("Учителят пуска мисия", "Описание, гилдия, опит и ясен критерий. Асистентът може да предложи чернова."),
+    ("Ученикът я изпълнява", "И заявява изпълнението с доказателство: текст, връзка, снимка или файл."),
+    ("Учителят потвърждава", "Опитът идва веднага, а монетите по курс и със седмичен лимит. С тях се взимат награди."),
+]
+
 # Препоръчаните модели – ползват се, когато полето „модел“ в настройките е празно.
 DEFAULT_MODELS = {
     "claude": "claude-opus-5-5",
@@ -113,6 +125,11 @@ class GameSettings(models.Model):
                   "OpenAI – gpt-6-luna. След промяна запазете и натиснете „Провери асистента“.",
     )
     assistant_daily_limit = models.PositiveIntegerField("заявки към асистента на потребител на ден", default=20)
+    assistant_notes = models.TextField(
+        "допълнителни указания към асистента", blank=True, max_length=1500,
+        help_text="Добавят се към вградените указания за подсказките и разговора, напр. „Обръщай се към "
+                  "учениците на ти.“ Не могат да отменят вградените правила (без готови решения, без лични данни).",
+    )
 
     # --- Училище ---
     # Името и логото се качват от администрацията и не са част от кода в GitHub:
@@ -193,6 +210,52 @@ class GameSettings(models.Model):
         "спиране за (минути)", default=15, validators=[MinValueValidator(1)],
     )
 
+    # --- Гилдии и отбори ---
+    guild_change_days = models.PositiveIntegerField(
+        "дни между смени на основната гилдия", default=30,
+        help_text="Ученик с две гилдии може да размени основната и втората веднъж на толкова дни. 0 – без ограничение.",
+    )
+    team_max_size = models.PositiveIntegerField(
+        "най-много ученици в отбор", default=10, validators=[MinValueValidator(2), MaxValueValidator(50)],
+        help_text="Горна граница за отборните мисии. Учителят избира размера на отбора до нея.",
+    )
+
+    # --- Тестове на гилдиите ---
+    quiz_min_questions = models.PositiveIntegerField(
+        "най-малко одобрени въпроса в тест", default=3, validators=[MinValueValidator(1)],
+        help_text="Тест с по-малко въпроси не може да се пусне.",
+    )
+    quiz_min_minutes = models.PositiveIntegerField(
+        "тестът е отворен поне (минути)", default=5, validators=[MinValueValidator(1)],
+    )
+    quiz_max_minutes = models.PositiveIntegerField(
+        "тестът е отворен най-много (минути)", default=90, validators=[MinValueValidator(1)],
+    )
+
+    # --- Проверка на заявките ---
+    evidence_max_length = models.PositiveIntegerField(
+        "най-дълъг текст на доказателството (знака)", default=2000,
+        validators=[MinValueValidator(100), MaxValueValidator(10000)],
+    )
+    claim_waiting_days = models.PositiveIntegerField(
+        "заявка чака твърде дълго след (дни)", default=3, validators=[MinValueValidator(1)],
+        help_text="След толкова дни без решение „Проверка на системата“ показва заявката като проблем.",
+    )
+    review_comments = models.TextField(
+        "готови коментари при проверка", blank=True, default=REVIEW_COMMENTS,
+        help_text="По един на ред. Учителят добавя коментара към заявката с едно натискане.",
+    )
+
+    # --- Начална страница (за гости) ---
+    landing_title = models.CharField("заглавие", max_length=100, default=LANDING_TITLE)
+    landing_text = models.TextField("текст под заглавието", max_length=600, default=LANDING_TEXT)
+    step1_title = models.CharField("стъпка 1: заглавие", max_length=60, default=STEPS[0][0])
+    step1_text = models.CharField("стъпка 1: текст", max_length=200, default=STEPS[0][1])
+    step2_title = models.CharField("стъпка 2: заглавие", max_length=60, default=STEPS[1][0])
+    step2_text = models.CharField("стъпка 2: текст", max_length=200, default=STEPS[1][1])
+    step3_title = models.CharField("стъпка 3: заглавие", max_length=60, default=STEPS[2][0])
+    step3_text = models.CharField("стъпка 3: текст", max_length=200, default=STEPS[2][1])
+
     updated_at = models.DateTimeField("последна промяна", auto_now=True)
 
     class Meta:
@@ -201,6 +264,19 @@ class GameSettings(models.Model):
 
     def __str__(self):
         return "Настройки на играта"
+
+    def clean(self):
+        super().clean()
+        if self.quiz_min_minutes and self.quiz_max_minutes and self.quiz_min_minutes > self.quiz_max_minutes:
+            raise ValidationError({"quiz_max_minutes": "Най-дългото време не може да е по-малко от най-краткото."})
+
+    def review_comment_list(self):
+        return [line.strip() for line in self.review_comments.splitlines() if line.strip()]
+
+    def landing_steps(self):
+        return [{"title": self.step1_title, "text": self.step1_text},
+                {"title": self.step2_title, "text": self.step2_text},
+                {"title": self.step3_title, "text": self.step3_text}]
 
     def save(self, *args, **kwargs):
         self.pk = 1  # винаги един и същ ред
@@ -218,8 +294,8 @@ class GameSettings(models.Model):
         return self.llm_model.strip() or DEFAULT_MODELS[self.llm_provider]
 
     def assistant_model(self):
-        """Какво се праща на асистента с всяка заявка: {"provider": ..., "model": ...}."""
-        return {"provider": str(self.llm_provider), "model": self.model_name}
+        """Какво се праща на асистента с всяка заявка: доставчикът, моделът и указанията на училището."""
+        return {"provider": str(self.llm_provider), "model": self.model_name, "notes": self.assistant_notes.strip()}
 
     @classmethod
     def load(cls):

@@ -12,7 +12,12 @@ from django.utils import timezone
 from .errors import GameRuleError  # noqa: F401 – другите модули я внасят оттук
 from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile
 
-EVIDENCE_MAX_LENGTH = 2000
+
+def evidence_max_length():
+    """Най-дългият текст на доказателството („Настройки на играта“)."""
+    from economy.models import GameSettings  # тук, за да няма кръгов import
+
+    return GameSettings.load().evidence_max_length
 
 
 def visible_to(student):
@@ -172,8 +177,9 @@ def submit_claim(student, mission, evidence, files=(), teammates=()):
         raise GameRuleError("Тази домашна не е за твоя клас.")
 
     evidence = (evidence or "").strip()
-    if len(evidence) > EVIDENCE_MAX_LENGTH:
-        raise GameRuleError(f"Доказателството е най-много {EVIDENCE_MAX_LENGTH} символа.")
+    longest = evidence_max_length()
+    if len(evidence) > longest:
+        raise GameRuleError(f"Доказателството е най-много {longest} символа.")
     # Файловете се проверяват преди всичко останало – нищо не се записва, ако някой е невалиден.
     prepared = prepare_all(files, GameSettings.load())
     if not evidence and not prepared:
