@@ -290,7 +290,8 @@ def purchase_use(request, pk):
 
 def ranking_row(row, me):
     data = {"rank": row.rank, "name": row.name, "xp": row.xp, "members": row.members, "average": row.average,
-            "code": row.code, "level": row.level.number if row.level else 0, "movement": row.movement}
+            "guild_id": row.guild_id, "icon": row.icon, "level": row.level.number if row.level else 0,
+            "movement": row.movement}
     if row.user:
         data.update(student_card(row.user), is_me=row.user.pk == me.pk)
         data["name"] = row.user.nickname

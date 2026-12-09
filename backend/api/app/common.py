@@ -81,7 +81,7 @@ def avatar(user, frame_style=None):
         frame_style = frame.frame_style if frame else ""
     return {
         "cells": cells_for(user),
-        "guild": user.guild.code if getattr(user, "guild", None) else "",
+        "guild": getattr(user, "guild_id", None),  # номерът на гилдията – за цвета (класът guild-<номер>)
         "frame": slugify(frame_style or ""),
     }
 
@@ -89,7 +89,7 @@ def avatar(user, frame_style=None):
 def guild_json(guild):
     if guild is None:
         return None
-    return {"id": guild.pk, "name": guild.name, "code": guild.code, "description": guild.description}
+    return {"id": guild.pk, "name": guild.name, "icon": guild.icon, "description": guild.description}
 
 
 def student_card(user):

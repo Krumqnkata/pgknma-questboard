@@ -57,7 +57,7 @@ export function Status({ status, children }) {
 export function GuildChip({ guild, children }) {
   if (!guild) return null;
   return (
-    <span className={`chip guild-${guild.code}`}>
+    <span className={`chip guild-${guild.id}`}>
       <GuildIcon guild={guild} size={14} />{children || guild.name}
     </span>
   );

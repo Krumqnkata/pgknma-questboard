@@ -100,18 +100,11 @@
   --shadow-up: 0 2px 4px rgb(0 0 0 / 0.3), 0 20px 44px -18px rgb(0 0 0 / 0.8);
 }
 
-/* Цветът на сайта: основната гилдия на ученика или учителите. */
-:root[data-accent="helpers"] { --accent: var(--helpers); --accent-bg: var(--helpers-bg); }
-:root[data-accent="artists"] { --accent: var(--artists); --accent-bg: var(--artists-bg); }
-:root[data-accent="techies"] { --accent: var(--techies); --accent-bg: var(--techies-bg); }
-:root[data-accent="athletes"] { --accent: var(--athletes); --accent-bg: var(--athletes-bg); }
-:root[data-accent="organizers"] { --accent: var(--organizers); --accent-bg: var(--organizers-bg); }
+/*
+ * Цветът на сайта: основната гилдия на ученика (data-accent="guild-<номер>") или учителите.
+ * Правилата за всяка гилдия, вкл. класа guild-<номер> с --g и --g-bg, идват от
+ * администрацията (src/guildColors.js). Цветовете --helpers... горе са подбраните
+ * на ръка за първите пет гилдии.
+ */
 :root[data-accent="teacher"] { --accent: var(--teacher); --accent-bg: var(--teacher-bg); }
-
-/* Всеки елемент с клас guild-<код> получава --g (наситения цвят) и --g-bg (светлия фон) на гилдията. */
-.guild-helpers { --g: var(--helpers); --g-bg: var(--helpers-bg); }
-.guild-artists { --g: var(--artists); --g-bg: var(--artists-bg); }
-.guild-techies { --g: var(--techies); --g-bg: var(--techies-bg); }
-.guild-athletes { --g: var(--athletes); --g-bg: var(--athletes-bg); }
-.guild-organizers { --g: var(--organizers); --g-bg: var(--organizers-bg); }
 .guild-homework { --g: var(--homework); --g-bg: var(--homework-bg); }

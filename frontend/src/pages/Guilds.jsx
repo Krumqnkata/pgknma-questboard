@@ -64,7 +64,7 @@ export default function Guilds() {
 
             <div className="guild-grid section">
               {data.guilds.map((guild) => (
-                <article key={guild.id} className={`guild-card guild-${guild.code}${guild.is_main || guild.is_second ? " is-mine" : ""}`}>
+                <article key={guild.id} className={`guild-card guild-${guild.id}${guild.is_main || guild.is_second ? " is-mine" : ""}`}>
                   <header>
                     <span className="guild-emblem"><GuildIcon guild={guild} size={26} /></span>
                     <h2>{guild.name}</h2>

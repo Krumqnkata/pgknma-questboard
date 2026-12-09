@@ -115,7 +115,7 @@ export default function Leaderboard() {
                     {data.guilds.map((row) => (
                       <tr key={row.name} className={`${row.rank === 1 && row.xp ? "top-1" : ""}${row.name === data.my_guild ? " me" : ""}`}>
                         <td className="rank">{row.rank}</td>
-                        <td><GuildChip guild={{ code: row.code, name: row.name }} /></td>
+                        <td><GuildChip guild={{ id: row.guild_id, icon: row.icon, name: row.name }} /></td>
                         <td className="num">{row.xp}</td><td className="num">{row.members}</td>
                       </tr>
                     ))}

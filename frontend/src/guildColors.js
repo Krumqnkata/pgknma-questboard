@@ -1,38 +1,43 @@
 /*
- * Цветовете на гилдиите, сменени от администратора.
+ * Цветовете на гилдиите от администрацията.
  *
- * Сървърът праща само сменените (session.guild_colors), вече сметнати за светлия
- * и тъмния вид. Тук те стават CSS променливи (--helpers, --helpers-bg...), които
- * заместват тези от styles/tokens.css. Всичко останало в сайта ползва същите
- * променливи, затова се оцветява само.
+ * Сървърът праща за всяка гилдия (session.guild_styles) или името на подбраните
+ * на ръка цветове от styles/tokens.css ({id: 1, tuned: "helpers"}), или вече
+ * сметнатите оттенъци за светлия и тъмния вид. Тук те стават CSS правила:
+ *   .guild-<номер>                 --g и --g-bg за картите, чиповете и аватарите
+ *   :root[data-accent="guild-<номер>"]  --accent за целия сайт на ученика от гилдията
+ * Цветът е по гилдия, а не по икона, затова две гилдии с една икона се различават.
  */
 const HEX = /^#[0-9a-f]{6}$/i;
-const CODE = /^[a-z]+$/;
+const NAME = /^[a-z]+$/;
 
-function variables(code, shade) {
-  return `--${code}: ${shade.ink}; --${code}-bg: ${shade.bg};`;
+function rulesFor(style) {
+  const name = `guild-${style.id}`;
+  const accent = `:root[data-accent="${name}"]`;
+  if (NAME.test(style.tuned || "")) {
+    const tuned = style.tuned;
+    return [
+      `.${name} { --g: var(--${tuned}); --g-bg: var(--${tuned}-bg); }`,
+      `${accent} { --accent: var(--${tuned}); --accent-bg: var(--${tuned}-bg); }`,
+    ];
+  }
+  const { light, dark } = style;
+  if (![light?.ink, light?.bg, dark?.ink, dark?.bg].every((color) => HEX.test(color || ""))) return [];
+  return [
+    `.${name} { --g: ${light.ink}; --g-bg: ${light.bg}; }`,
+    `:root[data-theme="dark"] .${name} { --g: ${dark.ink}; --g-bg: ${dark.bg}; }`,
+    `${accent} { --accent: ${light.ink}; --accent-bg: ${light.bg}; }`,
+    `:root[data-theme="dark"]${accent.slice(5)} { --accent: ${dark.ink}; --accent-bg: ${dark.bg}; }`,
+  ];
 }
 
-export function paintGuildColors(colors) {
-  const light = [];
-  const dark = [];
-  for (const [code, shades] of Object.entries(colors || {})) {
-    const valid = CODE.test(code) &&
-      [shades?.light?.ink, shades?.light?.bg, shades?.dark?.ink, shades?.dark?.bg].every((color) => HEX.test(color || ""));
-    if (!valid) continue;
-    light.push(variables(code, shades.light));
-    dark.push(variables(code, shades.dark));
+export function paintGuildColors(styles) {
+  const rules = (styles || []).filter((style) => Number.isInteger(style?.id)).flatMap(rulesFor);
+  let element = document.getElementById("guild-colors");
+  if (!element) {
+    element = document.createElement("style");
+    element.id = "guild-colors";
+    document.head.append(element); // след tokens.css, затова печели при еднаква тежест на правилата
   }
-
-  let style = document.getElementById("guild-colors");
-  if (!light.length) {
-    style?.remove();
-    return;
-  }
-  if (!style) {
-    style = document.createElement("style");
-    style.id = "guild-colors";
-    document.head.append(style); // след tokens.css, затова печели при еднаква тежест на правилата
-  }
-  style.textContent = `:root { ${light.join(" ")} }\n:root[data-theme="dark"] { ${dark.join(" ")} }`;
+  element.textContent = rules.join("\n");
 }

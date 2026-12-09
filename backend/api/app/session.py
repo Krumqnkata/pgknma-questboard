@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.middleware.csrf import get_token
 from rest_framework.authentication import SessionAuthentication
 
-from accounts.colors import custom_colors
+from accounts.colors import guild_style
 from accounts.forms import LoginForm
 from accounts.models import Guild, User
 from economy.models import GameSettings, XPTransaction
@@ -44,7 +44,7 @@ def theme_for(user):
     if not user.is_authenticated:
         return ""
     if user.is_student:
-        return user.guild.code if user.guild else ""
+        return f"guild-{user.guild_id}" if user.guild_id else ""
     return user.role
 
 
@@ -85,7 +85,7 @@ def session_json(request):
         "user": user_json(user),
         "school": school_info(),
         "assistant_enabled": GameSettings.load().assistant_enabled,
-        "guild_colors": custom_colors(Guild.objects.all()),  # само сменените в администрацията
+        "guild_styles": [guild_style(guild) for guild in Guild.objects.all()],  # цветовете на всяка гилдия
         "counts": counts,
         "time_zone": settings.TIME_ZONE,
     }

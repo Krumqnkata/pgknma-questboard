@@ -36,12 +36,12 @@ export function SessionProvider({ children }) {
     else delete document.documentElement.dataset.accent;
   }, [theme]);
 
-  // Цветовете на гилдиите, сменени от администратора. Текстът е ключ, за да се
+  // Цветовете на гилдиите от администрацията. Текстът е ключ, за да се
   // пребоядисва само когато цветовете наистина са други.
-  const guildColors = JSON.stringify(session?.guild_colors || {});
+  const guildStyles = JSON.stringify(session?.guild_styles || []);
   useEffect(() => {
-    paintGuildColors(JSON.parse(guildColors));
-  }, [guildColors]);
+    paintGuildColors(JSON.parse(guildStyles));
+  }, [guildStyles]);
 
   const login = useCallback(async (email, password) => {
     const data = await api.post(app("login/"), { email, password });

@@ -131,7 +131,7 @@ def _passwords_csv(created):
 
 @admin.register(Guild)
 class GuildAdmin(ModelAdmin):
-    list_display = ["name", "swatch", "code", "leader_names", "description"]
+    list_display = ["name", "swatch", "icon", "leader_names", "description"]
     filter_horizontal = ["leaders"]
     actions = ["default_colors"]
 
@@ -151,7 +151,7 @@ class GuildAdmin(ModelAdmin):
     @admin.action(description="Върни цвета по подразбиране")
     def default_colors(self, request, queryset):
         for guild in queryset:
-            guild.color = DEFAULT_COLORS.get(guild.code, guild.color)
+            guild.color = DEFAULT_COLORS.get(guild.icon, guild.color)
             guild.save(update_fields=["color"])
         self.message_user(request, f"Цветът по подразбиране е върнат на {queryset.count()} гилдии.")
 

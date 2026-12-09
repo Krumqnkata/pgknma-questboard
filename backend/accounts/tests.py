@@ -10,9 +10,9 @@ from .testing import app
 
 class GuildSeedTests(TestCase):
     def test_six_interest_guilds_exist(self):
-        guilds = dict(Guild.objects.values_list("name", "code"))
-        self.assertEqual(guilds, {"Помощници": "helpers", "Артисти": "artists", "Техничари": "techies",
-                                  "Спортисти": "athletes", "Организатори": "organizers"})
+        guilds = dict(Guild.objects.values_list("name", "icon"))
+        self.assertEqual(guilds, {"Помощници": "shield", "Артисти": "brush", "Техничари": "wrench",
+                                  "Спортисти": "bolt", "Организатори": "users"})
 
 
 class UserRoleTests(TestCase):

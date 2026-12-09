@@ -1,24 +1,36 @@
 """
 Цветовете на гилдиите.
 
-Администраторът избира един цвят за гилдия. От него тук се смятат четирите
-оттенъка, които сайтът ползва: текст и светъл фон за светлия вид, текст и тъмен
-фон за тъмния. Цветовете по подразбиране са нарисувани на ръка в
-frontend/src/styles/tokens.css, затова към сайта се пращат само променените.
+Всяка гилдия има свой цвят, който администраторът избира. От него тук се смятат
+четирите оттенъка, които сайтът ползва: текст и светъл фон за светлия вид, текст
+и тъмен фон за тъмния. Сайтът оцветява всяка гилдия поотделно (класът guild-<номер>),
+затова две гилдии с една и съща икона пак са в различни цветове.
 """
 import colorsys
 import re
 
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
-# Същите като --helpers, --artists... в tokens.css
+# Първоначалният цвят за всяка икона (Guild.Icon). Връща се с „Върни цвета по подразбиране“.
 DEFAULT_COLORS = {
-    "helpers": "#1f5fd6",
-    "artists": "#b3246f",
-    "techies": "#9a4f00",
-    "athletes": "#c23a2c",
-    "organizers": "#5a3fd0",
+    "shield": "#1f5fd6",
+    "brush": "#b3246f",
+    "wrench": "#9a4f00",
+    "bolt": "#c23a2c",
+    "users": "#5a3fd0",
+    "leaf": "#2e7d32",
+    "book": "#6d4c41",
+    "music": "#8e24aa",
+    "flask": "#00796b",
+    "globe": "#01579b",
+    "camera": "#455a64",
+    "puzzle": "#7a6a00",
+    "heart": "#c2185b",
 }
+
+# За първите пет гилдии tokens.css има цветове, подбрани на ръка (--helpers, --helpers-bg...).
+# Докато гилдията е с първоначалния цвят на иконата си, сайтът ползва тях.
+TUNED = {"shield": "helpers", "brush": "artists", "wrench": "techies", "bolt": "athletes", "users": "organizers"}
 
 MIN_CONTRAST = 4.5  # най-малкото за четим текст по WCAG
 
@@ -70,7 +82,12 @@ def color_problem(color):
     return None
 
 
-def custom_colors(guilds):
-    """Оттенъците само на гилдиите, чийто цвят е сменен от администратора."""
-    return {guild.code: shades(guild.color) for guild in guilds
-            if HEX.match(guild.color or "") and guild.color.lower() != DEFAULT_COLORS.get(guild.code)}
+def guild_style(guild):
+    """С какви цветове сайтът рисува гилдията: подбраните на ръка или сметнатите от цвета ѝ."""
+    color = (guild.color or "").lower()
+    tuned = TUNED.get(guild.icon)
+    if tuned and color == DEFAULT_COLORS[guild.icon]:
+        return {"id": guild.pk, "tuned": tuned}
+    if not HEX.match(color):
+        color = DEFAULT_COLORS.get(guild.icon, DEFAULT_COLORS["shield"])
+    return {"id": guild.pk, **shades(color)}

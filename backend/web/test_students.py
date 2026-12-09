@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Guild, User
+from accounts.models import User
 from accounts.testing import AppClientMixin, app, make_mission, make_student, make_teacher
 from api.app.common import avatar
 from badges.models import StudentBadge
@@ -46,7 +46,7 @@ class AvatarTests(AppClientMixin, TestCase):
 
     def test_avatar_has_guild_color_and_frame(self):
         data = avatar(self.student, "gold")
-        self.assertEqual(data["guild"], "techies")
+        self.assertEqual(data["guild"], self.student.guild_id)
         self.assertEqual(data["frame"], "gold")
         self.assertEqual(data["cells"], cells_for(self.student))
 
@@ -65,8 +65,8 @@ class GuildAccentTests(AppClientMixin, TestCase):
         return user["theme"] if user else ""
 
     def test_student_pages_use_guild_color(self):
-        self.as_user(make_student(guild_name="Артисти"))
-        self.assertEqual(self.theme(), "artists")
+        student = self.as_user(make_student(guild_name="Артисти"))
+        self.assertEqual(self.theme(), f"guild-{student.guild_id}")
 
     def test_teachers_have_their_own_theme(self):
         self.as_user(make_teacher())
@@ -80,14 +80,17 @@ class GuildAccentTests(AppClientMixin, TestCase):
         self.as_user(student)
         self.assertEqual(self.theme(), "")
 
-    def test_every_guild_has_a_color(self):
+    def test_hand_picked_colors_exist(self):
+        """Цветовете, към които сочи accounts/colors.py → TUNED, и цветът на учителите."""
         from django.conf import settings
 
+        from accounts.colors import TUNED
+
         css = (settings.BASE_DIR.parent / "frontend" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
-        for code in [*Guild.Code.values, "teacher"]:
-            self.assertIn(f'[data-accent="{code}"]', css)
-            self.assertIn(f"--{code}:", css)      # наситеният цвят
-            self.assertIn(f"--{code}-bg:", css)   # светлият фон
+        self.assertIn('[data-accent="teacher"]', css)
+        for name in [*TUNED.values(), "teacher"]:
+            self.assertIn(f"--{name}:", css)      # наситеният цвят
+            self.assertIn(f"--{name}-bg:", css)   # светлият фон
 
 
 class CosmeticShopTests(AppClientMixin, TestCase):

@@ -21,6 +21,18 @@ TEACHERS = [
 ]
 
 HELPERS, ARTISTS, TECHIES, ATHLETES, ORGANIZERS = "helpers", "artists", "techies", "athletes", "organizers"
+# Демото намира петте гилдии по иконата им (Guild.icon), защото имената може да са сменени.
+GUILD_ICONS = {HELPERS: "shield", ARTISTS: "brush", TECHIES: "wrench", ATHLETES: "bolt", ORGANIZERS: "users"}
+
+
+def demo_guilds():
+    """Гилдиите на демото: {"helpers": <Guild Помощници>, ...}."""
+    from accounts.models import Guild  # тук, за да се зарежда content без база
+
+    by_icon = {}
+    for guild in Guild.objects.order_by("pk"):
+        by_icon.setdefault(guild.icon, guild)
+    return {name: by_icon[icon] for name, icon in GUILD_ICONS.items() if icon in by_icon}
 
 # име, фамилия, псевдоним, клас, гилдия (None: още няма), колко е активен (0–10)
 STUDENTS = [

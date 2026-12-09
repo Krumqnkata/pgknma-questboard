@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from accounts.demo import content, questions
 from accounts.demo.story import at, demo_file
-from accounts.models import Guild, SchoolClass, User
+from accounts.models import SchoolClass, User
 from badges.models import Badge
 from economy.models import Privilege, Sponsor
 from missions.evidence import prepare
@@ -45,7 +45,7 @@ class Command(BaseCommand):
             raise CommandError("Сложете DEMO_PASSWORD в .env (поне 8 символа).")
         self.password = make_password(password)
         self.now = timezone.now()
-        self.guilds = {guild.code: guild for guild in Guild.objects.all()}
+        self.guilds = content.demo_guilds()
         classes = {name: SchoolClass.objects.get_or_create(name=name)[0] for name in content.CLASSES}
 
         self.save_user(role=User.Role.ADMIN, **content.ADMIN)
@@ -147,7 +147,7 @@ class Command(BaseCommand):
             test.full_clean()
             test.save()
             self.save_questions(test, rows)
-            if (guild.code, kind) == ("techies", GuildTest.Kind.MONTHLY):
+            if (guild, kind) == (self.guilds.get(content.TECHIES), GuildTest.Kind.MONTHLY):
                 self.save_questions(test, questions.DRAFTS, approved=False)
 
     def save_questions(self, test, rows, approved=True):

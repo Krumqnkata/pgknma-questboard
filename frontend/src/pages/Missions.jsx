@@ -33,7 +33,7 @@ export default function Missions() {
                   onClick={() => setFilter("homework")}>Домашни <span className="muted">{homework.length}</span></button>
               )}
               {data.guilds.map((guild) => (
-                <button key={guild.id} type="button" className={`guild-${guild.code}`} aria-pressed={filter === guild.id}
+                <button key={guild.id} type="button" className={`guild-${guild.id}`} aria-pressed={filter === guild.id}
                   onClick={() => setFilter(guild.id)}>
                   <GuildIcon guild={guild} size={14} />{guild.name}{guild.is_mine && <span className="muted"> (твоя)</span>}
                 </button>

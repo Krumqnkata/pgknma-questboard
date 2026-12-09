@@ -11,7 +11,7 @@ import { Status } from "./ui";
 export default function MissionCard({ mission, maxXp }) {
   const level = difficulty(mission.xp, maxXp);
   const claim = mission.claim;
-  const guild = mission.is_homework ? "homework" : mission.guild?.code;
+  const guild = mission.is_homework ? "homework" : mission.guild?.id;
   return (
     <Link to={`/missions/${mission.id}/`} className={`mission guild-${guild}`}>
       <div className="mission-top">

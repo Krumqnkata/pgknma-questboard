@@ -55,6 +55,7 @@ class Story:
         self.rng = random.Random(seed)
         self.now = timezone.now()
         self.events = []      # (кога, ред на добавяне, какво)
+        self.guilds = content.demo_guilds()
         self.teachers = [User.objects.get(email=row[0]) for row in content.TEACHERS]
         self.students = {user.nickname: user for user in User.objects.filter(
             role=User.Role.STUDENT, email__endswith=DOMAIN).select_related("school_class", "guild", "second_guild").order_by("pk")}
@@ -132,7 +133,7 @@ class Story:
         def weight(student):
             active = self.active[student.nickname]
             value = active ** 1.6 / (1 + self.done[student.nickname] * 0.35)
-            if quest.source in [guild.code for guild in student.guilds]:
+            if self.guilds.get(quest.source) in student.guilds:
                 value *= 2
             if active >= 8 and (student.nickname, week) not in self.weeks:
                 value *= 15 if active == 10 else 4  # Феникс е за демонстрация: има дълга серия
@@ -206,7 +207,7 @@ class Story:
     def sitting(self, code, kind, results, cheater=""):
         """Един учебен час: учителят пуска теста, учениците го решават."""
         def action():
-            test = GuildTest.objects.get(guild__code=code, kind=kind)
+            test = GuildTest.objects.get(guild=self.guilds[code], kind=kind)
             session = open_session(test.created_by, test, 10)
             for nickname, good in results:
                 attempt = start_attempt(self.fresh(nickname), session.code)

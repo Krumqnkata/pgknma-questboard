@@ -27,7 +27,7 @@ class Base(AppClientMixin, TestCase):
         cache.clear()
         self.teacher = make_teacher()
         self.student = make_student()  # Техничари
-        self.artists = Guild.objects.get(code="artists")
+        self.artists = Guild.objects.get(icon="brush")
         self.entry = self.make_test(self.artists)
 
     def make_test(self, guild, kind=GuildTest.Kind.ENTRY, questions=5, **fields):
@@ -61,12 +61,12 @@ class EntryTests(Base):
     def test_pass_at_80_percent_joins_the_guild(self):
         attempt = self.solve(self.start(), 4)
         self.assertEqual((attempt.status, attempt.percent), (Attempt.Status.PASSED, 80))
-        self.assertEqual(self.student.guild.code, "techies")           # първата остава основна
+        self.assertEqual(self.student.guild.icon, "wrench")           # първата остава основна
         self.assertEqual(self.student.second_guild, self.artists)
 
     def test_third_guild_is_refused(self):
         self.solve(self.start(), 5)
-        third = self.make_test(Guild.objects.get(code="athletes"))
+        third = self.make_test(Guild.objects.get(icon="bolt"))
         self.assertIn("2 гилдии", why_not(self.student, third))
         leave_guild(self.student, self.artists)
         self.student.refresh_from_db()
@@ -77,19 +77,19 @@ class EntryTests(Base):
         self.as_user(self.student)
         self.post_ok(f"guilds/{self.artists.pk}/main/")
         self.student.refresh_from_db()
-        self.assertEqual([guild.code for guild in self.student.guilds], ["artists", "techies"])
-        self.assertEqual(self.get_ok("session/")["user"]["theme"], "artists")
+        self.assertEqual([guild.icon for guild in self.student.guilds], ["brush", "wrench"])
+        self.assertEqual(self.get_ok("session/")["user"]["theme"], f"guild-{self.artists.pk}")
         with self.assertRaises(GameRuleError):
             make_main(self.student, self.student.second_guild)
         self.post_ok(f"guilds/{self.artists.pk}/leave/")
         self.student.refresh_from_db()
-        self.assertEqual([guild.code for guild in self.student.guilds], ["techies"])  # втората става основна
+        self.assertEqual([guild.icon for guild in self.student.guilds], ["wrench"])  # втората става основна
 
     def test_xp_counts_for_the_main_guild_only(self):
         self.solve(self.start(), 5)
         award_xp(self.student, 50, "тест")
-        xp = {row.code: row.xp for row in guild_ranking()}
-        self.assertEqual((xp["techies"], xp["artists"]), (50, 0))
+        xp = {row.icon: row.xp for row in guild_ranking()}
+        self.assertEqual((xp["wrench"], xp["brush"]), (50, 0))
         self.assertEqual(len(student_ranking(guild_id=self.artists.pk)), 1)  # но се вижда и в двете
 
     def test_members_of_the_second_guild_take_the_monthly_test(self):
@@ -100,7 +100,7 @@ class EntryTests(Base):
     def test_below_80_stays_and_waits_seven_days(self):
         attempt = self.solve(self.start(), 3)
         self.assertEqual(attempt.status, Attempt.Status.FAILED)
-        self.assertEqual(self.student.guild.code, "techies")
+        self.assertEqual(self.student.guild.icon, "wrench")
         self.assertIn("Нов опит", why_not(self.student, self.entry))
         with self.assertRaises(GameRuleError):
             self.start()
@@ -265,7 +265,7 @@ class VoidTests(Base):
             void_attempt(make_teacher("other@example.com"), attempt, "преписване")
         void_attempt(self.teacher, attempt, "преписване")
         self.student.refresh_from_db()
-        self.assertEqual((self.student.guild.code, self.student.second_guild), ("techies", None))
+        self.assertEqual((self.student.guild.icon, self.student.second_guild), ("wrench", None))
         self.assertEqual(why_not(self.student, self.entry), "")  # анулираният не се брои
 
     def test_xp_goes_back(self):
@@ -368,7 +368,7 @@ class LeaderTests(Base):
         name = self.teacher.get_full_name()
         self.solve(self.start(), 5)  # ученикът вече е член
         self.as_user(self.student)
-        artists = next(guild for guild in self.get_ok("guilds/")["guilds"] if guild["code"] == "artists")
+        artists = next(guild for guild in self.get_ok("guilds/")["guilds"] if guild["icon"] == "brush")
         self.assertEqual(artists["leaders"], [name])
         self.as_user(self.teacher)
         response = self.client.get(app("guilds/"))
@@ -376,9 +376,9 @@ class LeaderTests(Base):
         self.assertEqual([row["guild"]["id"] for row in mine], [self.artists.pk])
         self.assertEqual(mine[0]["members"][0]["nickname"], self.student.nickname)
         self.assertEqual(mine[0]["attempts"][0]["percent"], 100)
-        leaders = {guild["code"]: guild["leaders"] for guild in response.json()["guilds"]}
-        self.assertEqual((leaders["artists"], leaders["techies"]), (["вие"], []))  # другите: „няма отговорник“
-        self.assertEqual(self.get_ok("profile/")["led_guilds"][0]["code"], "artists")  # „Отговаря за“
+        leaders = {guild["icon"]: guild["leaders"] for guild in response.json()["guilds"]}
+        self.assertEqual((leaders["brush"], leaders["wrench"]), (["вие"], []))  # другите: „няма отговорник“
+        self.assertEqual(self.get_ok("profile/")["led_guilds"][0]["icon"], "brush")  # „Отговаря за“
         self.as_user(other)  # не е отговорник: вижда кой е, но не и членовете
         response = self.client.get(app("guilds/"))
         self.assertContains(response, name)
@@ -390,6 +390,6 @@ class LeaderTests(Base):
         self.artists.leaders.add(self.teacher)
         self.teacher.is_active = False
         self.teacher.save()
-        self.assertEqual(Guild.objects.get(code="artists").active_leaders, [])
+        self.assertEqual(Guild.objects.get(icon="brush").active_leaders, [])
         problems = {problem.code: problem.count for problem in find_problems()}
         self.assertEqual(problems["no_leader"], Guild.objects.count())

@@ -18,21 +18,29 @@ MAX_GUILDS = 2  # в най-много толкова гилдии е един �
 class Guild(models.Model):
     """
     Гилдия по интереси: Помощници, Артисти, Техничари, Спортисти, Организатори.
-    `code` е на латиница и не се сменя – по него сайтът избира иконата.
-    Цветът се избира от администратора (accounts/colors.py).
+    Администраторът може да добавя още. Иконата и цветът се избират поотделно,
+    затова две гилдии може да имат една икона, но всяка е в свой цвят (accounts/colors.py).
     """
 
-    class Code(models.TextChoices):
-        HELPERS = "helpers", "Помощници (щит)"
-        ARTISTS = "artists", "Артисти (четка)"
-        TECHIES = "techies", "Техничари (гаечен ключ)"
-        ATHLETES = "athletes", "Спортисти (мълния)"
-        ORGANIZERS = "organizers", "Организатори (хора)"
+    class Icon(models.TextChoices):
+        # Стойностите са имената на иконите в сайта (frontend/src/components/Icon.jsx).
+        SHIELD = "shield", "Щит"
+        BRUSH = "brush", "Четка"
+        WRENCH = "wrench", "Гаечен ключ"
+        BOLT = "bolt", "Мълния"
+        USERS = "users", "Хора"
+        LEAF = "leaf", "Листо"
+        BOOK = "book", "Книга"
+        MUSIC = "music", "Нота"
+        FLASK = "flask", "Колба"
+        GLOBE = "globe", "Глобус"
+        CAMERA = "camera", "Камера"
+        PUZZLE = "puzzle", "Пъзел"
+        HEART = "heart", "Сърце"
 
     name = models.CharField("име", max_length=50, unique=True)
-    code = models.CharField("икона", max_length=12, choices=Code.choices, default=Code.HELPERS,
-                            help_text="Определя иконата на гилдията в сайта.")
-    color = models.CharField("цвят", max_length=7, default=DEFAULT_COLORS[Code.HELPERS],
+    icon = models.CharField("икона", max_length=12, choices=Icon.choices, default=Icon.SHIELD)
+    color = models.CharField("цвят", max_length=7, default=DEFAULT_COLORS[Icon.SHIELD],
                              help_text="С него се показват гилдията и сайтът на учениците от нея. "
                                        "Светлият фон и цветовете за тъмния вид се смятат от него.")
     description = models.TextField("описание", blank=True)
@@ -55,6 +63,10 @@ class Guild(models.Model):
         super().clean()
         self.color = (self.color or "").lower()
         problem = color_problem(self.color)
+        if not problem:
+            twin = Guild.objects.exclude(pk=self.pk).filter(color__iexact=self.color).first()
+            if twin:
+                problem = f"Гилдията „{twin}“ вече е в този цвят. Изберете друг, за да се различават."
         if problem:
             raise ValidationError({"color": problem})
 

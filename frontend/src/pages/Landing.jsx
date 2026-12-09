@@ -7,7 +7,7 @@ import { app } from "../api";
 import { day } from "../format";
 import { useData, useTitle } from "../hooks";
 import { useSession } from "../session";
-import Icon, { GUILD_ICONS } from "../components/Icon";
+import Icon from "../components/Icon";
 import LevelRing from "../components/LevelRing";
 import SchoolBoard from "../components/SchoolBoard";
 import { GuildChip, Loading } from "../components/ui";
@@ -24,7 +24,9 @@ export default function Landing() {
   const { data } = useData(app("landing/"));
   if (!data) return <Loading />;
   const mission = data.mission;
-  const guild = data.guilds.find((item) => item.name === mission?.guild);
+  // Гилдията на най-новата мисия; без мисия картата е в цвета на Техничарите (или на първата гилдия)
+  const guild = data.guilds.find((item) => item.name === mission?.guild)
+    || data.guilds.find((item) => item.icon === "wrench") || data.guilds[0];
 
   return (
     <div className="landing">
@@ -44,10 +46,10 @@ export default function Landing() {
         </div>
 
         <div className="collage" aria-label="Най-новата активна мисия">
-          <div className={`mission collage-mission guild-${guild?.code || "techies"}`}>
+          <div className={`mission collage-mission guild-${guild?.id}`}>
             <div className="mission-top">
-              <span className="mission-icon" aria-hidden="true"><Icon name={GUILD_ICONS[guild?.code] || "wrench"} size={20} /></span>
-              <span className="mission-source">{mission?.guild || "Техничари"}</span>
+              <span className="mission-icon" aria-hidden="true"><Icon name={guild?.icon || "wrench"} size={20} /></span>
+              <span className="mission-source">{mission?.guild || guild?.name}</span>
               <span className="xp-pill">+{mission?.xp ?? 50} XP</span>
             </div>
             <h3>{mission?.title || "Първата мисия"}</h3>

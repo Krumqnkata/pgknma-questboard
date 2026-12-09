@@ -41,7 +41,7 @@ export default function TeacherGuilds() {
           </Table>
 
           {data.mine.map((row) => (
-            <section key={row.guild.id} className={`section guild-led guild-${row.guild.code}`} aria-labelledby={`guild-${row.guild.id}`}>
+            <section key={row.guild.id} className={`section guild-led guild-${row.guild.id}`} aria-labelledby={`guild-${row.guild.id}`}>
               <div className="section-head">
                 <h2 id={`guild-${row.guild.id}`}>{row.guild.name}</h2>
                 <Link to="/tests/">Пусни тест</Link>
