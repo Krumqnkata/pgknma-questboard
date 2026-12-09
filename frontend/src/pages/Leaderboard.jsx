@@ -88,7 +88,7 @@ export default function Leaderboard() {
                     options={[{ value: "10", label: "Топ 10" }, { value: "100", label: "Топ 100" }]} />
                 </div>
               </div>
-              <Table className="ranking">
+              <Table stack={false} className="ranking">
                 <thead><tr><th>#</th><th>Псевдоним</th><th>Гилдия</th><th className="num">Ниво</th><th className="num">XP</th></tr></thead>
                 <tbody>
                   {data.students.map((row) => <StudentRow key={row.id} row={row} period={data.period} />)}
@@ -109,7 +109,7 @@ export default function Leaderboard() {
               <section className="panel">
                 <h2>Гилдии</h2>
                 <p className="muted small">XP на всеки ученик се брои само за основната му гилдия.</p>
-                <Table>
+                <Table stack={false}>
                   <thead><tr><th>#</th><th>Гилдия</th><th className="num">XP</th><th className="num">Членове</th></tr></thead>
                   <tbody>
                     {data.guilds.map((row) => (
@@ -124,7 +124,7 @@ export default function Leaderboard() {
               </section>
               <section className="panel">
                 <h2>Класове</h2>
-                <Table>
+                <Table stack={false}>
                   <thead><tr><th>#</th><th>Клас</th><th className="num">XP</th><th className="num">Средно на ученик</th></tr></thead>
                   <tbody>
                     {data.classes.map((row) => (

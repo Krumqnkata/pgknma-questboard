@@ -20,7 +20,10 @@
 .brand-logo { width: 40px; height: 40px; object-fit: contain; border-radius: 12px; }
 .brand-text { display: grid; line-height: 1.15; min-width: 0; }
 .brand-text strong { font-size: 1.12rem; font-weight: 850; letter-spacing: -0.01em; }
-.brand-text span { font-size: 0.76rem; font-weight: 550; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-text span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 0.76rem; font-weight: 550; color: var(--ink-soft);
+}
 
 /* Меню отляво (компютър) */
 .sidebar {
@@ -152,7 +155,7 @@
 /* ---------- Етикети и състояния ---------- */
 
 .tags, .chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
-.tag { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.6rem; font-size: 0.76rem; font-weight: 750; color: var(--ink-soft); background: var(--sunken); border-radius: 999px; }
+.tag { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.6rem; font-size: 0.76rem; font-weight: 750; white-space: nowrap; color: var(--ink-soft); background: var(--sunken); border-radius: 999px; }
 .tag-reward { color: var(--xp-ink); background: var(--xp-bg); }
 .tag-new { color: var(--level-ink); background: var(--level-bg); }
 .level-easy { color: var(--ok); background: var(--ok-bg); }
@@ -164,7 +167,7 @@
   font-size: 0.84rem; font-weight: 750; white-space: nowrap; color: var(--g, var(--ink)); background: var(--g-bg, var(--sunken)); border-radius: 999px;
 }
 
-.status { display: inline-block; padding: 0.15rem 0.65rem; font-size: 0.8rem; font-weight: 800; border-radius: 999px; color: var(--ink-soft); background: var(--sunken); }
+.status { display: inline-block; padding: 0.15rem 0.65rem; font-size: 0.8rem; font-weight: 800; white-space: nowrap; border-radius: 999px; color: var(--ink-soft); background: var(--sunken); }
 .status-ok { color: var(--ok); background: var(--ok-bg); }
 .status-bad { color: var(--bad); background: var(--bad-bg); }
 .status-wait { color: var(--wait); background: var(--wait-bg); }
@@ -187,7 +190,10 @@
 
 /* ---------- Таблици ---------- */
 
-.table-wrap { overflow-x: auto; padding: 0.35rem; background: var(--surface); border-radius: var(--r-tile); box-shadow: var(--shadow); }
+/* position: relative – скритите надписи (.sr-only) в клетките остават в таблицата и не разширяват страницата */
+.table-wrap { position: relative; overflow-x: auto; padding: 0.35rem; background: var(--surface); border-radius: var(--r-tile); box-shadow: var(--shadow); }
+/* Широките таблици се превъртат настрани, вместо да смачкват колоните си */
+@media (min-width: 601px) { table:has(thead th:nth-child(5)) { min-width: 40rem; } }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.95rem; }
 th { padding: 0.65rem 0.9rem; font-size: 0.78rem; font-weight: 800; text-align: left; color: var(--ink-soft); white-space: nowrap; }
 td { padding: 0.75rem 0.9rem; vertical-align: top; }
@@ -195,8 +201,28 @@ tbody tr:nth-child(odd) td { background: color-mix(in srgb, var(--sunken) 60%, t
 tbody tr td:first-child { border-radius: 14px 0 0 14px; }
 tbody tr td:last-child { border-radius: 0 14px 14px 0; }
 td .tag { margin-top: 0.25rem; }
+td.date { white-space: nowrap; }  /* датата в таблица е на един ред */
 tbody tr.review-row td { background: var(--accent-bg); }
 .panel .table-wrap, .tile .table-wrap { padding: 0; box-shadow: none; background: transparent; }
+
+/*
+ * На телефон всеки ред е карта: първата клетка (заглавието) е на целия ред, а
+ * останалите са по две на ред с името на колоната над стойността. Имената идват
+ * от заглавията на таблицата (components/ui.jsx → Table слага data-label).
+ */
+@media (max-width: 600px) {
+  .table-wrap:not(.no-stack) table, .table-wrap:not(.no-stack) tbody, .table-wrap:not(.no-stack) tr { display: block; min-width: 0; }
+  .table-wrap:not(.no-stack) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table-wrap:not(.no-stack) tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem 1rem; padding: 0.8rem 0.9rem; border-radius: 16px; }
+  .table-wrap:not(.no-stack) tbody tr:nth-child(odd) { background: color-mix(in srgb, var(--sunken) 60%, transparent); }
+  .table-wrap:not(.no-stack) tbody tr td { display: block; padding: 0; background: none; border-radius: 0; text-align: left; min-width: 0; }
+  .table-wrap:not(.no-stack) tbody tr td:first-child, .table-wrap:not(.no-stack) tbody tr td[colspan], .table-wrap:not(.no-stack) tbody tr td:has(form) { grid-column: 1 / -1; }
+  .table-wrap:not(.no-stack) td[data-label]:not([data-label=""]):not(:first-child)::before {
+    content: attr(data-label); display: block; font-size: 0.72rem; font-weight: 800; color: var(--ink-soft);
+  }
+  .table-wrap:not(.no-stack) tbody tr.review-row td { background: none; }
+  .table-wrap:not(.no-stack) tbody tr.review-row { background: var(--accent-bg); }
+}
 
 /* ---------- Факти (срок, опит, гилдия) ---------- */
 
@@ -284,7 +310,7 @@ tbody tr.review-row td { background: var(--accent-bg); }
 
 .review-box { display: grid; gap: 0.6rem; margin-top: 1rem; }
 .quick { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.quick button { padding: 0.3rem 0.8rem; font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--ink-soft); background: var(--sunken); border: 0; border-radius: 999px; cursor: pointer; }
+.quick button { padding: 0.3rem 0.8rem; font: inherit; font-size: 0.85rem; font-weight: 700; white-space: nowrap; color: var(--ink-soft); background: var(--sunken); border: 0; border-radius: 999px; cursor: pointer; }
 .quick button:hover { color: var(--ink); }
 .quick button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 .review-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -319,16 +345,10 @@ td .link-button { display: block; margin-top: 0.35rem; }
 
 /* ---------- Асистентът ---------- */
 
-.assistant-fab {
-  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 30; display: inline-flex; gap: 0.5rem; align-items: center;
-  padding: 0.75rem 1.2rem; font: inherit; font-weight: 800; color: var(--on-accent); background: var(--accent);
-  border: 0; border-radius: 999px; cursor: pointer; box-shadow: 0 14px 28px -12px var(--accent);
-  transition: transform 0.15s ease;
-}
-.assistant-fab:hover { transform: translateY(-2px); }
+/* Бутонът е в менюто (Layout.jsx), а прозорецът се отваря долу вдясно */
 .assistant-popup {
-  position: fixed; right: 1.25rem; bottom: 5.25rem; z-index: 30; display: flex; flex-direction: column;
-  width: min(400px, calc(100vw - 1.5rem)); height: min(560px, calc(100vh - 7.5rem));
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 30; display: flex; flex-direction: column;
+  width: min(400px, calc(100vw - 1.5rem)); height: min(580px, calc(100vh - 2.5rem));
   background: var(--surface); border-radius: 28px; box-shadow: var(--shadow-up); overflow: hidden;
   animation: pop-in 0.22s cubic-bezier(0.2, 1.3, 0.4, 1); transform-origin: bottom right;
 }
@@ -337,9 +357,8 @@ td .link-button { display: block; margin-top: 0.35rem; }
 .assistant-popup header strong { flex: 1; }
 .assistant-face { display: grid; place-items: center; width: 34px; height: 34px; color: var(--on-accent); background: var(--accent); border-radius: 12px; }
 @media (max-width: 999px) {
-  .has-menu .assistant-fab { right: 0.9rem; bottom: calc(5.6rem + env(safe-area-inset-bottom)); padding: 0.8rem; }
-  .has-menu .assistant-fab span { display: none; }
-  .has-menu .assistant-popup { right: 0.75rem; bottom: calc(9.5rem + env(safe-area-inset-bottom)); height: min(520px, calc(100vh - 12rem)); }
+  /* над менюто отдолу */
+  .has-menu .assistant-popup { right: 0.75rem; bottom: calc(6.2rem + env(safe-area-inset-bottom)); height: min(540px, calc(100vh - 10rem)); }
 }
 
 .chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }

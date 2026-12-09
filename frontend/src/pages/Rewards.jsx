@@ -65,7 +65,7 @@ export default function Rewards() {
                     <td>{item.student.name} <span className="muted small">({item.student.nickname})</span></td>
                     <td><span className={item.undone ? "struck" : "plus"}>{item.text}</span>{item.note && `, ${item.note}`}
                       {item.undone && <> <Status status="rejected">отменен</Status></>}</td>
-                    <td>{dayTime(item.at)}{item.can_undo && <ReasonForm onSubmit={(why) => undo(item, why)} />}</td>
+                    <td className="date">{dayTime(item.at)}{item.can_undo && <ReasonForm onSubmit={(why) => undo(item, why)} />}</td>
                   </tr>
                 ))}
                 {!data.recent.length && <tr><td colSpan="3" className="muted">Още не сте давали награди.</td></tr>}

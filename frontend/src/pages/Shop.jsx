@@ -123,7 +123,7 @@ export default function Shop() {
                       <tr key={purchase.id}>
                         <td>{purchase.name}</td>
                         <td>{purchase.price_text}</td>
-                        <td>{dayTime(purchase.purchased_at)}</td>
+                        <td className="date">{dayTime(purchase.purchased_at)}</td>
                         <td>{purchase.is_cosmetic ? <Status>за профила</Status>
                           : purchase.used_at ? <Status>{purchase.kind === "sponsor" ? "получена" : "използвана"} на {day(purchase.used_at)}</Status>
                             : <Status status="approved">{purchase.kind === "sponsor"

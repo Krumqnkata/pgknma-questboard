@@ -15,6 +15,7 @@ from rest_framework.authentication import SessionAuthentication
 
 from accounts.colors import guild_style
 from accounts.forms import LoginForm
+from accounts.guilds import student_led_guilds
 from accounts.models import Guild, User
 from economy.models import GameSettings, XPTransaction
 from economy.services import pending_claims_for
@@ -70,6 +71,7 @@ def user_json(user):
             "guilds": [guild_json(guild) for guild in user.guilds],
             "title": user.shown_title.name if user.shown_title_id else None,
             "avatar": avatar(user),
+            "leads": [guild.pk for guild in student_led_guilds(user)],  # гилдиите, които води
         })
     return data
 
@@ -81,10 +83,12 @@ def session_json(request):
     extra = {}
     if user.is_authenticated and user.is_teacher:
         counts["review"] = pending_claims_for(user).count()
-    if user.is_authenticated and (user.is_teacher or user.is_admin_role):
-        extra["review_comments"] = rules.review_comment_list()  # готовите коментари при проверка
     if user.is_authenticated and user.is_student:
         counts["notifications"] = unread_count(user)
+        if student_led_guilds(user):  # ученик ръководител: заявките, които чакат него
+            counts["lead"] = pending_claims_for(user).count()
+    if user.is_authenticated and (user.is_teacher or user.is_admin_role or "lead" in counts):
+        extra["review_comments"] = rules.review_comment_list()  # готовите коментари при проверка
     return {
         "user": user_json(user),
         "school": school_info(),

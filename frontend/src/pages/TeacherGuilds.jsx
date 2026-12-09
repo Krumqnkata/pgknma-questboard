@@ -1,40 +1,12 @@
 /*
  * Гилдиите за учителя: кой за коя гилдия отговаря.
- * За своите гилдии учителят вижда членовете, тестовете и последните опити, а и
- * предложенията за мисии от учениците ръководители (backend/missions/leaders.py).
+ * За своите гилдии учителят вижда членовете, тестовете и последните опити.
  */
 import { Link, NavLink } from "react-router-dom";
-import { api, app } from "../api";
+import { app } from "../api";
 import { dayTime } from "../format";
-import { useAction, useData, useTitle } from "../hooks";
-import { ReasonForm } from "../components/parts";
+import { useData, useTitle } from "../hooks";
 import { GuildChip, Page, PageHead, Status, Table } from "../components/ui";
-
-/** Предложенията за мисии, на които учителят може да отговори. */
-function Proposals({ proposals, reload }) {
-  const { run } = useAction(reload);
-  if (!proposals.length) return null;
-  const decline = (item, reason) => run(() => api.post(app(`proposals/${item.id}/decline/`), { reason }));
-  return (
-    <section className="section">
-      <h2>Предложения за мисии <span className="muted">{proposals.length}</span></h2>
-      <p className="muted small">От учениците ръководители на гилдиите. Вие избирате XP и срок, когато я публикувате.</p>
-      <ul className="proposal-list">
-        {proposals.map((item) => (
-          <li key={item.id} className="tile">
-            <p><GuildChip guild={item.guild} /> <strong>{item.title}</strong> <span className="muted small">от {item.by}</span></p>
-            <p className="small">{item.description}</p>
-            <p className="small"><strong>Критерий:</strong> {item.criteria}</p>
-            <div className="guild-actions">
-              <Link className="btn btn-small" to={`/missions/new/?proposal=${item.id}`}>Направи мисия</Link>
-              <ReasonForm label="Откажи" placeholder="Защо? Ученикът ще го види" onSubmit={(reason) => decline(item, reason)} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Двете страници под „Гилдии“ в менюто на учителя. */
 export function GuildTabs() {
@@ -55,7 +27,6 @@ export default function TeacherGuilds() {
         <>
           <GuildTabs />
           <PageHead title="Гилдии" text="Отговорниците се избират от администратора. Мисии и тестове може да прави всеки учител." />
-          <Proposals proposals={data.proposals} reload={state.reload} />
           <Table>
             <thead><tr><th>Гилдия</th><th>Отговаря</th><th className="num">Ученици</th></tr></thead>
             <tbody>
@@ -99,7 +70,7 @@ export default function TeacherGuilds() {
                       {row.attempts.map((attempt) => (
                         <tr key={attempt.id}>
                           <td>{attempt.student.name} <span className="muted small">{attempt.student.school_class}</span></td>
-                          <td>{attempt.test}</td><td>{dayTime(attempt.started_at)}</td>
+                          <td>{attempt.test}</td><td className="date">{dayTime(attempt.started_at)}</td>
                           <td className="num">{attempt.percent}%</td>
                           <td><Status status={attempt.status}>{attempt.status_label}</Status></td>
                         </tr>

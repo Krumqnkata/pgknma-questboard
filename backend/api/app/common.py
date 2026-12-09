@@ -13,12 +13,22 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from accounts.guilds import student_led_guilds
 from accounts.models import User
 from web.avatars import cells_for
 
 STUDENT = User.Role.STUDENT
 TEACHER = User.Role.TEACHER
 ADMIN = User.Role.ADMIN
+# Не е роля в базата: ученик, избран за ръководител на гилдия (accounts/guilds.py).
+# Какво точно може за коя гилдия, се проверява в самото действие.
+LEADER = "leader"
+
+
+def has_role(user, roles):
+    if user.role in roles:
+        return True
+    return LEADER in roles and bool(student_led_guilds(user))
 
 
 # ---------- Отговори ----------
@@ -43,7 +53,7 @@ def endpoint(methods, roles=None, public=False):
     def decorator(view):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
-            if roles and request.user.role not in roles:
+            if roles and not has_role(request.user, roles):
                 return problem("Нямате достъп до тази страница.", status.HTTP_403_FORBIDDEN)
             return view(request, *args, **kwargs)
 
@@ -101,6 +111,13 @@ def student_card(user):
         "avatar": avatar(user),
         "guilds": [guild_json(guild) for guild in user.guilds],
     }
+
+
+def student_for(viewer, user):
+    """Ученик за учителя (с истинското име) или за ученик ръководител (само псевдоним)."""
+    if viewer.is_student:
+        return {"id": user.pk, "name": user.nickname, "nickname": user.nickname, "school_class": ""}
+    return student_for_teacher(user)
 
 
 def student_for_teacher(user):
@@ -167,5 +184,8 @@ def claim_json(claim):
         "files": file_list(claim.files.all()),
         "submitted_at": iso(claim.submitted_at),
         "reviewed_at": iso(claim.reviewed_at),
+        # кой е решил: учител или ученик ръководител на гилдията (с псевдонима му)
+        "reviewer": (f"{claim.reviewed_by.nickname} (ръководител)" if claim.reviewed_by and claim.reviewed_by.is_student
+                     else "Учителят"),
         "review_comment": claim.review_comment,
     }

@@ -270,13 +270,18 @@ tr.gap td { padding: 0.2rem; text-align: center; color: var(--ink-soft); backgro
 .look { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
 .look-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-top: 1rem; }
 
-/* Ученик ръководител на гилдия (pages/GuildLead.jsx) и първата проверка при учителя */
+/* Ученик ръководител на гилдия (pages/GuildLead.jsx) */
 .lead-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
-.proposal-list { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
-.proposal-list .tile { display: grid; gap: 0.25rem; }
+.lead-list { display: grid; gap: 0.6rem; margin: 0 0 0.75rem; padding: 0; list-style: none; }
+.lead-list .tile { display: grid; gap: 0.2rem; justify-items: start; }
+.lead-description { display: grid; gap: 0.6rem; justify-items: start; }
+.lead-description textarea { width: 100%; }
 .member-list { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0; list-style: none; }
 .member-list li { display: flex; gap: 0.45rem; align-items: center; font-weight: 700; }
-.peer-note { padding: 0.6rem 0.85rem; border-radius: var(--r-small); background: var(--sunken); }
-.peer-note.peer-good { background: var(--ok-bg); }
-.peer-note.peer-missing { background: var(--wait-bg); }
 @media (max-width: 760px) { .lead-cols { grid-template-columns: 1fr; } }
+
+/* Класацията на телефон: без колоната „Ниво“ и само иконата на гилдията, за да се вижда XP */
+@media (max-width: 600px) {
+  .ranking th:nth-child(4), .ranking td:nth-child(4) { display: none; }
+  .ranking .chip { gap: 0; padding: 0.3rem; font-size: 0; }
+}

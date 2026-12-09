@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile, MissionProposal
+from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile
 
 
 class EvidenceFileInline(TabularInline):
@@ -40,16 +40,6 @@ class MissionAdmin(ModelAdmin):
     inlines = [MissionFileInline]
     search_fields = ["title", "description"]
     date_hierarchy = "deadline"
-
-
-@admin.register(MissionProposal)
-class MissionProposalAdmin(ModelAdmin):
-    """Предложенията от учениците ръководители. Решават се от учителите в сайта („Гилдии“)."""
-
-    list_display = ["title", "guild", "student", "status", "answered_by", "created_at"]
-    list_filter = ["status", "guild"]
-    search_fields = ["title", "description"]
-    readonly_fields = ["student", "answered_by", "answered_at", "mission", "created_at"]
 
 
 @admin.register(DeadlineExtension)

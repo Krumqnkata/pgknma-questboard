@@ -7,7 +7,7 @@ from accounts.models import User
 from badges.models import Badge
 from economy.models import GameSettings, Privilege
 from missions.evidence import ACCEPT, ALLOWED_TEXT, prepare_all
-from missions.models import Mission, MissionFile, MissionProposal, team_limit
+from missions.models import Mission, MissionFile, team_limit
 from missions.services import GameRuleError, attach_to_mission, evidence_max_length, parse_nicknames
 from quizzes.models import GuildTest, Question
 
@@ -80,6 +80,23 @@ class MissionForm(forms.ModelForm):
         if "reward_badge" in self.fields:
             self._setup_rewards()
         self._setup_rest()
+        if self.instance.created_by_id and self.instance.created_by.is_student:
+            self._setup_for_leader(self.instance.created_by)
+
+    def _setup_for_leader(self, student):
+        """
+        Ученик ръководител: мисии само за гилдиите, които води. Заявките проверяват
+        всички ръководители на гилдията, затова няма заместници, а предметите от
+        магазина (ограничени награди) остават за учителите.
+        """
+        from accounts.guilds import student_led_guilds
+
+        led = [guild.pk for guild in student_led_guilds(student)]
+        self.fields["guild"].queryset = self.fields["guild"].queryset.filter(pk__in=led)
+        if len(led) == 1 and not self.instance.guild_id:
+            self.initial.setdefault("guild", led[0])
+        for name in ("reviewers", "reward_item"):
+            self.fields.pop(name, None)
 
     @property
     def main_fields(self):
@@ -285,24 +302,20 @@ class BadgeGiftForm(forms.Form):
         self.fields["badge"].queryset = Badge.objects.filter(rule=Badge.Rule.MANUAL, is_active=True)
 
 
-class ProposalForm(forms.ModelForm):
-    """Предложение за мисия от ученик ръководител (missions/leaders.py)."""
-
-    class Meta:
-        model = MissionProposal
-        fields = ["title", "description", "criteria"]
-        widgets = {
-            "description": forms.Textarea(attrs={"rows": 4, "placeholder": "Какво ще правят учениците и защо е полезно"}),
-            "criteria": forms.Textarea(attrs={"rows": 2, "placeholder": "Как учителят ще разбере, че е изпълнена"}),
-        }
-
-
 class GuildTestForm(forms.ModelForm):
     class Meta:
         model = GuildTest
         fields = ["guild", "kind", "title", "description", "questions_count", "seconds", "pass_percent", "xp",
                   "retry_days", "is_active"]
         widgets = {"description": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *args, editor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if editor and editor.is_student:  # ученик ръководител: само гилдиите, които води
+            from accounts.guilds import student_led_guilds
+
+            self.fields["guild"].queryset = self.fields["guild"].queryset.filter(
+                pk__in=[guild.pk for guild in student_led_guilds(editor)])
 
 
 class QuestionForm(forms.ModelForm):

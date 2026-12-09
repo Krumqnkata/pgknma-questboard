@@ -24,7 +24,6 @@ from economy.services import (
 )
 from economy.words import coins_text
 from missions.deadlines import apply_extensions, with_extension
-from missions.leaders import peer_check_json
 from missions.models import Claim, Mission
 from missions.services import GameRuleError, missions_for_student
 from notifications.models import Notification
@@ -33,8 +32,8 @@ from web.cycle import first_steps, student_cycle, teacher_cycle
 from web.forms import BadgeGiftForm, BonusForm
 
 from .common import (
-    ADMIN, STUDENT, TEACHER, avatar, claim_json, done, endpoint, full_name, guild_json, iso, mission_card, problem,
-    student_card, student_for_teacher,
+    ADMIN, LEADER, STUDENT, TEACHER, avatar, claim_json, done, endpoint, full_name, guild_json, iso, mission_card,
+    problem, student_card, student_for_teacher,
 )
 from .forms import form_errors, form_schema
 
@@ -122,7 +121,7 @@ def home(request):
 @endpoint(["GET"], roles=[TEACHER])
 def review_list(request):
     claims = list(with_extension(pending_claims_for(request.user)).select_related(
-        "mission", "student__school_class", "peer_checked_by").prefetch_related(
+        "mission", "student__school_class").prefetch_related(
         "files", "team__student__school_class").order_by("submitted_at"))
     return done(
         cycle=cycle_json(teacher_cycle(request.user, len(claims))),
@@ -133,12 +132,11 @@ def review_list(request):
             "student": student_for_teacher(claim.student),
             "team": [student_for_teacher(member.student) for member in claim.team.all()],
             "is_extended": claim.is_extended,
-            "peer": peer_check_json(claim),  # първа проверка от ученик ръководител
         } for claim in claims],
     )
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def review_bulk(request):
     """Потвърждава избраните заявки наведнъж. Всяка минава през същата проверка на правата."""
     picked = [int(pk) for pk in request.data.get("claims", []) if str(pk).isdigit()]
@@ -157,9 +155,12 @@ def review_bulk(request):
     return done(message, problems=problems)
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def review_claim(request, pk):
-    """Потвърждава или отказва заявка, с коментар по желание."""
+    """
+    Потвърждава или отказва заявка, с коментар по желание. Може и ученик ръководител
+    на гилдията (правата са в economy/services.py → _check_reviewer).
+    """
     claim = get_object_or_404(Claim.objects.select_related("mission", "student"), pk=pk)
     decision = request.data.get("decision")
     comment = str(request.data.get("comment", ""))[:500]

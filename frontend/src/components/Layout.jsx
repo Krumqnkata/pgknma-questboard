@@ -4,7 +4,7 @@
  *   телефон: лента горе (лого, известия, профил) и плаващо меню отдолу, под палеца.
  * Тук са и бутонът за асистента, долният колонтитул и съобщението за бисквитките.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../session";
 import Avatar from "./Avatar";
@@ -16,7 +16,8 @@ const MENUS = {
   student: [
     { to: "/", label: "Начало", icon: "home", match: (p) => p === "/" },
     { to: "/missions/", label: "Мисии", icon: "flag", match: (p) => p.startsWith("/missions") },
-    { to: "/guilds/", label: "Гилдии", icon: "shield", match: (p) => p.startsWith("/guilds") || p.startsWith("/tests") },
+    // count: "lead" – заявките, които чакат ученика ръководител (само ако води гилдия)
+    { to: "/guilds/", label: "Гилдии", icon: "shield", match: (p) => p.startsWith("/guilds") || p.startsWith("/tests"), count: "lead" },
     { to: "/shop/", label: "Магазин", icon: "bag", match: (p) => p.startsWith("/shop") },
     { to: "/leaderboard/", label: "Класация", icon: "trophy", match: (p) => p.startsWith("/leaderboard") },
   ],
@@ -81,33 +82,37 @@ function CookieNote() {
   );
 }
 
-function Assistant() {
-  const [open, setOpen] = useState(false);
-  const location = useLocation();
+/*
+ * Асистентът: бутонът е в менюто (отстрани на компютър, горе до звънчето на телефон),
+ * а не да плава над страницата и да закрива бутони. Прозорецът с разговора се отваря
+ * долу вдясно само при нужда.
+ */
+function AssistantButton({ open, onToggle, withLabel = false, className }) {
+  return (
+    <button type="button" className={className} onClick={onToggle} aria-expanded={open} aria-controls="assistant-popup"
+      aria-label={withLabel ? undefined : "Асистент"}>
+      <span className={withLabel ? "side-icon" : "icon-wrap"}><Icon name={open ? "close" : "chat"} size={withLabel ? 20 : 22} /></span>
+      {withLabel && <span>Асистент</span>}
+    </button>
+  );
+}
+
+function AssistantPopup({ onClose }) {
   useEffect(() => {
-    const close = (event) => event.key === "Escape" && setOpen(false);
+    const close = (event) => event.key === "Escape" && onClose();
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, []);
-  // Не пречи на страницата „Асистент“ и на решаването на тест.
-  if (location.pathname.startsWith("/assistant") || location.pathname.startsWith("/tests/attempt")) return null;
+  }, [onClose]);
   return (
-    <>
-      <button type="button" className={`assistant-fab${open ? " is-open" : ""}`} onClick={() => setOpen(!open)}
-        aria-expanded={open} aria-controls="assistant-popup">
-        <Icon name={open ? "close" : "chat"} /><span>Асистент</span>
-      </button>
-      {open && (
-        <section className="assistant-popup" id="assistant-popup" role="dialog" aria-label="Асистент">
-          <header>
-            <span className="assistant-face" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
-            <strong>Асистент</strong>
-            <Link to="/assistant/" onClick={() => setOpen(false)} className="small">На цял екран</Link>
-          </header>
-          <Chat onNavigate={() => setOpen(false)} />
-        </section>
-      )}
-    </>
+    <section className="assistant-popup" id="assistant-popup" role="dialog" aria-label="Асистент">
+      <header>
+        <span className="assistant-face" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
+        <strong>Асистент</strong>
+        <Link to="/assistant/" onClick={onClose} className="small">На цял екран</Link>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Затвори"><Icon name="close" size={18} /></button>
+      </header>
+      <Chat onNavigate={onClose} />
+    </section>
   );
 }
 
@@ -129,6 +134,12 @@ export default function Layout() {
   const menu = (user && MENUS[user.role]) || [];
   const count = (item) => (item.count && counts?.[item.count]) || 0;
   const name = user?.nickname || user?.name || user?.email;
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  const toggleAssistant = () => setAssistantOpen((open) => !open);
+  // Асистентът не се показва на своята страница и докато се решава тест.
+  const assistant = assistantOn && user && user.role !== "admin" && !user.must_change_password
+    && !pathname.startsWith("/assistant") && !pathname.startsWith("/tests/attempt");
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -157,6 +168,7 @@ export default function Layout() {
             )}
           </nav>
           <div className="side-foot">
+            {assistant && <AssistantButton open={assistantOpen} onToggle={toggleAssistant} withLabel className="side-link" />}
             <ThemeToggle withLabel />
             <Link className="side-me" to="/profile/">
               {user.avatar ? <Avatar avatar={user.avatar} size={38} /> : <span className="side-icon"><Icon name="users" /></span>}
@@ -172,6 +184,7 @@ export default function Layout() {
       <header className="topbar">
         <Brand school={school} />
         <div className="tools">
+          {assistant && <AssistantButton open={assistantOpen} onToggle={toggleAssistant} className="icon-button" />}
           {user?.role === "student" && (
             <Link className="icon-button bell" to="/notifications/"
               aria-label={counts?.notifications ? `Известия: ${counts.notifications} нови` : "Известия"}>
@@ -210,7 +223,7 @@ export default function Layout() {
         </nav>
       )}
 
-      {assistantOn && user && user.role !== "admin" && !user.must_change_password && <Assistant />}
+      {assistant && assistantOpen && <AssistantPopup onClose={closeAssistant} />}
       <CookieNote />
     </div>
   );

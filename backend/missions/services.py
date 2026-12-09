@@ -42,11 +42,20 @@ def missions_for_teacher(teacher):
     return Mission.objects.filter(created_by=teacher).select_related("guild")
 
 
-def missions_reviewed_by(teacher):
-    """Мисиите, по които учителят проверява заявки: своите и тези, на които е заместник."""
-    # Подзаявка вместо JOIN, за да не се повтарят редовете и да не се объркат броенията.
-    deputy = Mission.reviewers.through.objects.filter(user_id=teacher.pk).values("mission_id")
-    return Mission.objects.filter(Q(created_by=teacher) | Q(pk__in=deputy)).select_related("guild")
+def missions_reviewed_by(user):
+    """
+    Мисиите, по които потребителят проверява заявки (виж Mission.can_be_reviewed_by):
+    учителят – своите, тези, на които е заместник, и пуснатите от ученици в гилдиите,
+    за които отговаря; ученикът ръководител – всички мисии на гилдиите, които води.
+    """
+    from accounts.guilds import student_led_guilds  # тук, за да няма кръгов import
+
+    if user.is_student:
+        return Mission.objects.filter(guild__in=student_led_guilds(user)).select_related("guild")
+    # Подзаявки вместо JOIN, за да не се повтарят редовете и да не се объркат броенията.
+    deputy = Mission.reviewers.through.objects.filter(user_id=user.pk).values("mission_id")
+    mentored = Mission.objects.filter(guild__leaders=user, created_by__role="student").values("pk")
+    return Mission.objects.filter(Q(created_by=user) | Q(pk__in=deputy) | Q(pk__in=mentored)).select_related("guild")
 
 
 def open_first(missions):
@@ -172,6 +181,8 @@ def submit_claim(student, mission, evidence, files=(), teammates=()):
 
     if not student.is_student:
         raise GameRuleError("Само ученици могат да заявяват изпълнение на мисия.")
+    if mission.created_by_id == student.pk:
+        raise GameRuleError("Не можеш да заявиш мисия, която сам си пуснал.")
 
     if not mission.is_visible_to(student):
         raise GameRuleError("Тази домашна не е за твоя клас.")

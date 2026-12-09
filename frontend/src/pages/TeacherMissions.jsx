@@ -29,7 +29,7 @@ export default function TeacherMissions() {
                     <td>{mission.is_homework ? <><span className="tag tag-homework">Домашна</span> {mission.subject}</>
                       : <GuildChip guild={mission.guild} />}</td>
                     <td className="num xp-value">{mission.xp}</td>
-                    <td>{dayTime(mission.deadline)}</td>
+                    <td className="date">{dayTime(mission.deadline)}</td>
                     <td>{mission.claims_count}{" "}
                       {mission.pending_count > 0 && <Status status="pending">{mission.pending_count} чакат</Status>}</td>
                     <td>{!mission.is_active ? <Status>спряна</Status> : mission.is_open

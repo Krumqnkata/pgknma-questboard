@@ -45,7 +45,9 @@ function Only({ roles, children }) {
   const location = useLocation();
   if (!user) return <Navigate to={`/login/?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (user.must_change_password) return <Navigate to="/password/" replace />;
-  if (roles && !roles.includes(user.role)) return <NotFound />;
+  // "leader" не е роля, а ученик ръководител на гилдия (user.leads – гилдиите, които води)
+  const leader = roles?.includes("leader") && user.leads?.length > 0;
+  if (roles && !roles.includes(user.role) && !leader) return <NotFound />;
   return children;
 }
 
@@ -70,6 +72,7 @@ function Start() {
 const S = ["student"];
 const T = ["teacher"];
 const ST = ["student", "teacher"];
+const TL = ["teacher", "leader"]; // учител или ученик ръководител на гилдия
 
 export default function App() {
   const session = useSession();
@@ -86,10 +89,10 @@ export default function App() {
         <Route path="privacy" element={<SitePage slug="privacy" />} />
 
         <Route path="missions" element={<Only roles={ST}><ByRole student={<Missions />} teacher={<TeacherMissions />} /></Only>} />
-        <Route path="missions/new" element={<Only roles={T}><MissionForm /></Only>} />
+        <Route path="missions/new" element={<Only roles={TL}><MissionForm /></Only>} />
         <Route path="homework/new" element={<Only roles={T}><MissionForm homework /></Only>} />
         <Route path="missions/:id" element={<Only roles={ST}><MissionDetail /></Only>} />
-        <Route path="missions/:id/edit" element={<Only roles={T}><MissionForm edit /></Only>} />
+        <Route path="missions/:id/edit" element={<Only roles={TL}><MissionForm edit /></Only>} />
 
         <Route path="notifications" element={<Only roles={S}><Notifications /></Only>} />
         <Route path="shop" element={<Only roles={S}><Shop /></Only>} />
@@ -104,11 +107,11 @@ export default function App() {
 
         <Route path="guilds" element={<Only roles={ST}><ByRole student={<Guilds />} teacher={<TeacherGuilds />} /></Only>} />
         <Route path="guilds/:id/lead" element={<Only roles={S}><GuildLead /></Only>} />
-        <Route path="tests" element={<Only roles={T}><Tests /></Only>} />
-        <Route path="tests/new" element={<Only roles={T}><TestCreate /></Only>} />
-        <Route path="tests/:id" element={<Only roles={T}><TestEdit /></Only>} />
+        <Route path="tests" element={<Only roles={TL}><Tests /></Only>} />
+        <Route path="tests/new" element={<Only roles={TL}><TestCreate /></Only>} />
+        <Route path="tests/:id" element={<Only roles={TL}><TestEdit /></Only>} />
         <Route path="tests/attempt/:id" element={<Only roles={S}><TestAttempt /></Only>} />
-        <Route path="tests/sessions/:id" element={<Only roles={T}><TestSession /></Only>} />
+        <Route path="tests/sessions/:id" element={<Only roles={TL}><TestSession /></Only>} />
 
         <Route path="*" element={<NotFound />} />
       </Route>

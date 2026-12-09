@@ -4,7 +4,7 @@
  * Нищо не се публикува без учителя.
  */
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, app } from "../api";
 import { useData, useTitle } from "../hooks";
 import { useSession } from "../session";
@@ -52,13 +52,12 @@ function Draft({ onDraft }) {
 export default function MissionForm({ homework = false, edit = false }) {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { assistant_enabled: assistantOn } = useSession();
+  const { assistant_enabled: assistantOn, user } = useSession();
   const [preset, setPreset] = useState(null);
-  // ?proposal=<номер>: мисия от предложение на ученик ръководител (формата идва попълнена)
-  const [params] = useSearchParams();
-  const proposal = !edit && !homework ? params.get("proposal") : null;
-  const query = homework ? "?kind=homework" : proposal ? `?proposal=${encodeURIComponent(proposal)}` : "";
-  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${query}`);
+  // Ученик ръководител пуска мисии за гилдията си и се връща в „Ръководство“.
+  const leader = user.role === "student";
+  const hub = leader ? `/guilds/${user.leads[0]}/lead/` : "/missions/";
+  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${homework ? "?kind=homework" : ""}`);
   const state = useData(url);
   const title = edit ? "Редакция" : homework ? "Нова домашна" : "Нова мисия";
   useTitle(title);
@@ -67,18 +66,17 @@ export default function MissionForm({ homework = false, edit = false }) {
     <Page state={state}>
       {(data) => (
         <>
-          <PageHead title={title} text={edit ? data.title : data.proposal
-            ? `По предложение на ${data.proposal.by} за гилдия ${data.proposal.guild.name}. Изберете XP и срок.`
-            : "Учениците ще я видят веднага след публикуване."}
-            back={edit ? { to: `/missions/${id}/`, label: "Към мисията" } : { to: "/missions/", label: "Моите мисии" }} />
+          <PageHead title={title} text={edit ? data.title : "Учениците ще я видят веднага след публикуване."}
+            back={edit ? { to: `/missions/${id}/`, label: "Към мисията" }
+              : { to: hub, label: leader ? "Ръководство" : "Моите мисии" }} />
           <div className="mission-layout">
             <section className="panel">
               <SchemaForm schema={data.form} action={url} preset={preset} submit={edit ? "Запази промените" : "Публикувай"}
-                onDone={(result) => navigate(`/missions/${result.id}/`)}>
-                <Link className="btn btn-outline" to={edit ? `/missions/${id}/` : "/missions/"}>Отказ</Link>
+                onDone={(result) => navigate(leader ? `/guilds/${result.guild}/lead/` : `/missions/${result.id}/`)}>
+                <Link className="btn btn-outline" to={edit ? `/missions/${id}/` : hub}>Отказ</Link>
               </SchemaForm>
             </section>
-            {!edit && !homework && assistantOn && <aside className="side"><Draft onDraft={setPreset} /></aside>}
+            {!edit && !homework && !leader && assistantOn && <aside className="side"><Draft onDraft={setPreset} /></aside>}
           </div>
         </>
       )}

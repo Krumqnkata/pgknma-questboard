@@ -151,10 +151,22 @@ class Mission(models.Model):
             raise ValidationError(errors)
 
     def can_be_reviewed_by(self, user):
-        """Авторът на мисията, избраните от него заместници и администраторът."""
+        """
+        Кой проверява заявките: авторът, избраните от него заместници, администраторът,
+        учениците ръководители на гилдията (за всички ѝ мисии) и учителят отговорник
+        (за мисиите, пуснати от ученици). Своята заявка никой не проверява (economy/services.py).
+        """
+        from accounts.guilds import student_led_guilds  # тук, за да няма кръгов import
+
         if user.is_admin_role:
             return True
-        return user.is_teacher and (self.created_by_id == user.pk or self.reviewers.filter(pk=user.pk).exists())
+        if user.is_teacher:
+            if self.created_by_id == user.pk or self.reviewers.filter(pk=user.pk).exists():
+                return True
+            return bool(self.guild_id) and self.created_by.is_student and self.guild.leaders.filter(pk=user.pk).exists()
+        if user.is_student and self.guild_id:
+            return any(guild.pk == self.guild_id for guild in student_led_guilds(user))
+        return False
 
 
 class Claim(models.Model):
@@ -188,18 +200,6 @@ class Claim(models.Model):
     reviewed_at = models.DateTimeField("проверена на", null=True, blank=True)
     review_comment = models.TextField("коментар на учителя", blank=True)
 
-    # Първа проверка от ученик ръководител на гилдията (missions/leaders.py). Само съвет към учителя.
-    class PeerVerdict(models.TextChoices):
-        LOOKS_GOOD = "good", "изглежда добре"
-        MISSING = "missing", "липсва нещо"
-
-    peer_verdict = models.CharField("първа проверка", max_length=10, choices=PeerVerdict.choices, blank=True)
-    peer_comment = models.CharField("коментар от първата проверка", max_length=300, blank=True)
-    peer_checked_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, verbose_name="първа проверка от", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="peer_checked_claims",
-    )
-    peer_checked_at = models.DateTimeField("първа проверка на", null=True, blank=True)
 
     class Meta:
         verbose_name = "заявка"
@@ -214,38 +214,6 @@ class Claim(models.Model):
 
     def __str__(self):
         return f"{self.student} → {self.mission}"
-
-
-class MissionProposal(models.Model):
-    """Мисия, предложена от ученик ръководител. Учител я превръща в мисия или я отказва."""
-
-    class Status(models.TextChoices):
-        PENDING = "pending", "чака учител"
-        ACCEPTED = "accepted", "станала мисия"
-        DECLINED = "declined", "отказано"
-
-    guild = models.ForeignKey(Guild, verbose_name="гилдия", on_delete=models.CASCADE, related_name="proposals")
-    student = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="предложена от", on_delete=models.CASCADE,
-                                related_name="mission_proposals")
-    title = models.CharField("заглавие", max_length=120)
-    description = models.TextField("описание", max_length=1500)
-    criteria = models.TextField("критерий за изпълнение", max_length=600)
-    status = models.CharField("състояние", max_length=10, choices=Status.choices, default=Status.PENDING)
-    answer = models.CharField("отговор на учителя", max_length=300, blank=True)
-    answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="отговорил", on_delete=models.SET_NULL,
-                                    null=True, blank=True, related_name="+")
-    answered_at = models.DateTimeField("отговорено на", null=True, blank=True)
-    mission = models.ForeignKey(Mission, verbose_name="мисия", on_delete=models.SET_NULL, null=True, blank=True,
-                                related_name="proposals")
-    created_at = models.DateTimeField("предложено на", auto_now_add=True)
-
-    class Meta:
-        verbose_name = "предложение за мисия"
-        verbose_name_plural = "предложения за мисии"
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return f"{self.title} ({self.guild})"
 
 
 class DeadlineExtension(models.Model):

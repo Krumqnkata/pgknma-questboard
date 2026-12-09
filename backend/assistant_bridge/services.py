@@ -238,8 +238,10 @@ def explain_problems(admin, problems):
 
 def draft_questions(teacher, test, topic, count):
     """Предложени въпроси с четири отговора. Записват се като неодобрени – учителят решава кои остават."""
-    if not teacher.is_teacher:
-        raise GameRuleError("Чернови могат да правят само учители.")
+    from quizzes.services import manages_test  # тук, за да няма кръгов import
+
+    if not manages_test(teacher, test):
+        raise GameRuleError("Чернови правят учителите и учениците ръководители на гилдията.")
     _check_available(teacher)
     log = _Logged(teacher, AssistantLog.Kind.QUIZ_DRAFT)
     codes = TeacherCodes(queries.teacher_names())

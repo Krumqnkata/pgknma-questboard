@@ -2,6 +2,7 @@
  * Малките части, които се повтарят по страниците: заглавие на страница,
  * зареждане, грешка, етикет със състояние, чип на гилдия, лента с напредък.
  */
+import { useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import Icon, { GuildIcon } from "./Icon";
 
@@ -83,8 +84,23 @@ export function Empty({ title, children }) {
 }
 
 /** Таблица, която на тесен екран се плъзга настрани. */
-export function Table({ children, className = "" }) {
-  return <div className="table-wrap"><table className={className}>{children}</table></div>;
+// stack={false}: таблицата остава таблица и на телефон (напр. класацията – кратки колони)
+export function Table({ children, className = "", stack = true }) {
+  const table = useRef(null);
+  // На телефон редовете стават карти и всяка клетка показва името на колоната си
+  // (styles/components.css). Името се взима от заглавието на колоната след всяко рисуване.
+  useLayoutEffect(() => {
+    if (!table.current) return;
+    const heads = [...table.current.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    for (const row of table.current.querySelectorAll("tbody tr")) {
+      let column = 0;
+      for (const cell of row.children) {
+        cell.dataset.label = heads[column] || "";
+        column += cell.colSpan || 1;
+      }
+    }
+  });
+  return <div className={`table-wrap${stack ? "" : " no-stack"}`}><table ref={table} className={className}>{children}</table></div>;
 }
 
 /** Прост сегментиран превключвател (напр. „Тази седмица / Общо“). */

@@ -1,31 +1,35 @@
 /*
- * Страницата на ученик ръководител на гилдия („от ученици за ученици“).
- * Първа проверка на заявките, предложения за мисии, членовете и последните тестове.
- * Оттук не се дават точки: XP идва само след решение на учител (backend/missions/leaders.py).
+ * „Ръководство“: ученикът ръководител управлява гилдията си като учителя отговорник –
+ * проверява заявките, пуска мисии и тестове и сменя описанието.
+ * Своите заявки не проверява, а другите вижда само с псевдонимите им (backend/api/app/leaders.py).
  */
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { api, app } from "../api";
-import { dayTime } from "../format";
+import { day, dayTime } from "../format";
 import { useAction, useData, useTitle } from "../hooks";
 import Avatar from "../components/Avatar";
-import SchemaForm from "../components/Form";
+import ReviewBox from "../components/ReviewBox";
 import { Files, Linkify } from "../components/parts";
-import { Empty, GuildChip, Page, PageHead, Status, Table } from "../components/ui";
+import { Empty, Page, PageHead, Status, Table } from "../components/ui";
 
-const PROPOSAL_STATUS = { pending: "pending", accepted: "approved", declined: "rejected" };
-
-function PeerCheck({ claim, onDone }) {
-  const [comment, setComment] = useState(claim.peer?.comment || "");
-  const { run, busy } = useAction(onDone);
-  const send = (verdict) => run(() => api.post(app(`claims/${claim.id}/peer/`), { verdict, comment }));
+function Description({ guild, reload }) {
+  const [text, setText] = useState(guild.description);
+  const { run, busy } = useAction(reload);
+  useEffect(() => setText(guild.description), [guild.description]);
+  const save = (event) => {
+    event.preventDefault();
+    run(() => api.post(app(`guilds/${guild.id}/description/`), { description: text }));
+  };
   return (
-    <div className="review-actions">
-      <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300}
-        placeholder="Бележка към учителя (нужна при „Липсва нещо“)" aria-label="Бележка към учителя" />
-      <button type="button" className="btn btn-ok" disabled={busy} onClick={() => send("good")}>Изглежда добре</button>
-      <button type="button" className="btn btn-outline" disabled={busy} onClick={() => send("missing")}>Липсва нещо</button>
-    </div>
+    <form className="panel lead-description" onSubmit={save}>
+      <h2>Описание</h2>
+      <label className="sr-only" htmlFor="guild-description">Описание на гилдията</label>
+      <textarea id="guild-description" rows={3} minLength={10} maxLength={500} value={text}
+        onChange={(event) => setText(event.target.value)} />
+      <p className="muted small">Вижда се в „Гилдии“ от всички ученици.</p>
+      <button type="submit" className="btn btn-small" disabled={busy || text === guild.description}>Запази</button>
+    </form>
   );
 }
 
@@ -39,17 +43,20 @@ export default function GuildLead() {
         <div className={`guild-${data.guild.id}`}>
           <PageHead title={`Ръководство: ${data.guild.name}`} back={{ to: "/guilds/", label: "Гилдии" }}
             text={`Водиш гилдията${data.co_leaders.length ? ` с ${data.co_leaders.join(", ")}` : ""}${data.teachers.length
-              ? ` и учител ${data.teachers.join(", ")}` : ""}. Предлагаш мисии и правиш първа проверка на заявките. Точките дава учителят.`} />
+              ? `. Учител отговорник: ${data.teachers.join(", ")}` : ""}.`}>
+            <Link className="btn" to="/missions/new/">Нова мисия</Link>
+            <Link className="btn btn-outline" to="/tests/">Тестове</Link>
+          </PageHead>
 
           <section className="section">
-            <h2>Заявки за първа проверка</h2>
+            <h2>Заявки за проверка <span className="muted">{data.claims.length}</span></h2>
             {data.claims.length ? (
               <div className="claim-list">
                 {data.claims.map((claim) => (
                   <article key={claim.id} className="panel claim">
                     <header className="claim-head">
                       <div>
-                        <h3>{claim.mission.title}</h3>
+                        <Link to={`/missions/${claim.mission.id}/`}><h3>{claim.mission.title}</h3></Link>
                         <p className="muted small">{claim.student}{claim.team.length > 0 && ` с ${claim.team.join(", ")}`},
                           подадена на {dayTime(claim.submitted_at)}</p>
                       </div>
@@ -58,9 +65,7 @@ export default function GuildLead() {
                     {claim.evidence && <p className="evidence"><Linkify text={claim.evidence} /></p>}
                     <Files files={claim.files} />
                     <p className="criteria-line"><strong>Критерий:</strong> {claim.mission.criteria}</p>
-                    {claim.peer && <p className="small">Вече отбелязано: <strong>{claim.peer.label}</strong>{claim.peer.by && ` (${claim.peer.by})`}.
-                      Можеш да го промениш.</p>}
-                    <PeerCheck claim={claim} onDone={state.reload} />
+                    <ReviewBox claim={claim} onDone={state.reload} />
                   </article>
                 ))}
               </div>
@@ -71,26 +76,51 @@ export default function GuildLead() {
             )}
           </section>
 
-          <section className="section lead-cols">
-            <div className="panel">
-              <h2>Предложи мисия</h2>
-              <p className="muted small">Учителят решава дали да я пусне, за колко XP и до кога.</p>
-              <SchemaForm schema={data.form} action={app(`guilds/${id}/propose/`)} submit="Изпрати на учителя"
-                onDone={state.reload} />
+          <section className="section">
+            <div className="section-head">
+              <h2>Мисии на гилдията</h2>
+              <Link to="/missions/new/">Нова мисия</Link>
             </div>
+            {data.missions.length ? (
+              <Table>
+                <thead><tr><th>Мисия</th><th className="num">XP</th><th>Срок</th><th className="num">Чакат</th><th>Пусната от</th></tr></thead>
+                <tbody>
+                  {data.missions.map((mission) => (
+                    <tr key={mission.id}>
+                      <td><Link to={`/missions/${mission.id}/`}>{mission.title}</Link>
+                        {!mission.is_open && <> <Status>затворена</Status></>}
+                        {mission.is_mine && <><br /><Link className="small" to={`/missions/${mission.id}/edit/`}>Редактирай</Link></>}</td>
+                      <td className="num">{mission.xp}</td>
+                      <td className="date">{day(mission.deadline)}</td>
+                      <td className="num">{mission.pending || ""}</td>
+                      <td>{mission.is_mine ? "ти" : mission.author}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            ) : <p className="muted">Още няма мисии. Пусни първата.</p>}
+          </section>
+
+          <section className="section lead-cols">
             <div>
-              <h2>Предложенията на гилдията</h2>
-              {data.proposals.length ? (
-                <ul className="proposal-list">
-                  {data.proposals.map((item) => (
-                    <li key={item.id} className="tile">
-                      <strong>{item.title}</strong> <Status status={PROPOSAL_STATUS[item.status]}>{item.status_label}</Status>
-                      <p className="muted small">от {item.by}{item.answer && `. Учителят: „${item.answer}“`}</p>
+              <div className="section-head">
+                <h2>Тестове</h2>
+                <Link to="/tests/new/">Нов тест</Link>
+              </div>
+              {data.tests.length ? (
+                <ul className="lead-list">
+                  {data.tests.map((test) => (
+                    <li key={test.id} className="tile">
+                      <Link to={`/tests/${test.id}/`}><strong>{test.title}</strong></Link>
+                      <span className="muted small">{test.kind_label}, {test.ready} готови въпроса, от {test.author}</span>
+                      {!test.is_active && <Status>спрян</Status>}
                     </li>
                   ))}
                 </ul>
-              ) : <p className="muted">Още няма предложения.</p>}
+              ) : <p className="muted">Още няма тестове. Входният тест е пътят на новите членове към гилдията.</p>}
+              <p className="muted small">Пускаш тестовете от „Тестове“. Тестовете на гилдията си не решаваш, защото виждаш въпросите.</p>
             </div>
+            <Description guild={data.guild} reload={state.reload} />
           </section>
 
           <section className="section">
@@ -108,7 +138,7 @@ export default function GuildLead() {
 
           {data.attempts.length > 0 && (
             <section className="section">
-              <h2>Последни тестове</h2>
+              <h2>Последни опити на тестовете</h2>
               <Table>
                 <thead><tr><th>Ученик</th><th>Тест</th><th className="num">Резултат</th><th>Кога</th></tr></thead>
                 <tbody>
@@ -117,14 +147,13 @@ export default function GuildLead() {
                       <td>{attempt.student}</td>
                       <td>{attempt.test}<br /><span className="muted small">{attempt.status_label}</span></td>
                       <td className="num">{attempt.percent}%</td>
-                      <td>{dayTime(attempt.started_at)}</td>
+                      <td className="date">{dayTime(attempt.started_at)}</td>
                     </tr>
                   ))}
                 </tbody>
               </Table>
             </section>
           )}
-          <p className="muted small"><GuildChip guild={data.guild} /> Виждаш съучениците само с псевдонимите им.</p>
         </div>
       )}
     </Page>

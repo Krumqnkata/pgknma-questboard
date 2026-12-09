@@ -83,8 +83,12 @@ function StudentView({ data, reload }) {
               )}
               {claim.evidence && <p className="evidence"><Linkify text={claim.evidence} /></p>}
               <Files files={claim.files} />
-              {claim.review_comment && <p className="teacher-note"><strong>Учителят:</strong> {claim.review_comment}</p>}
+              {claim.review_comment && <p className="teacher-note"><strong>{claim.reviewer}:</strong> {claim.review_comment}</p>}
             </div>
+          )}
+          {data.is_mine && (
+            <p className="muted">Ти пусна тази мисия. Заявките по нея проверяваш в
+              {" "}<Link to={`/guilds/${mission.guild?.id}/lead/`}>„Ръководство“</Link>.</p>
           )}
           {data.can_claim ? (
             <>
@@ -93,7 +97,7 @@ function StudentView({ data, reload }) {
               <SchemaForm schema={data.claim_form} action={app(`missions/${mission.id}/claim/`)} submit="Заяви изпълнение"
                 onDone={reload} />
             </>
-          ) : !claim && (
+          ) : !claim && !data.is_mine && (
             <p className="muted">{data.can_extend ? "Срокът мина, но още можеш да го удължиш." : "Мисията вече не приема заявки."}</p>
           )}
         </section>
@@ -169,7 +173,7 @@ function TeacherView({ data, reload }) {
                     <td>{claim.student.name}<br /><span className="muted small">{claim.student.nickname}, {claim.student.school_class}</span>
                       {claim.captain && <><br /><span className="tag">в отбора на {claim.captain}</span></>}</td>
                     <td><Linkify text={claim.evidence} /><Files files={claim.files} /></td>
-                    <td>{dayTime(claim.submitted_at)}{claim.is_extended && <><br /><span className="tag">удължен срок</span></>}</td>
+                    <td className="date">{dayTime(claim.submitted_at)}{claim.is_extended && <><br /><span className="tag">удължен срок</span></>}</td>
                     <td>
                       <Status status={claim.status}>{claim.status_label}</Status>
                       {claim.review_comment && <p className="teacher-note small">{claim.review_comment}</p>}

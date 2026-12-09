@@ -207,9 +207,11 @@ class ReviewResult:
 
 
 def _check_reviewer(claim, reviewer):
-    # Заявката се проверява от автора на мисията, от избран от него заместник или от администратор.
+    # Кой може да проверява: missions/models.py → Mission.can_be_reviewed_by.
     if not claim.mission.can_be_reviewed_by(reviewer):
-        raise GameRuleError("Само учителят, създал мисията, и заместниците му могат да проверяват заявките по нея.")
+        raise GameRuleError("Само авторът на мисията, заместниците му и ръководителите на гилдията проверяват заявките по нея.")
+    if reviewer.is_student and (claim.student_id == reviewer.pk or claim.team.filter(student=reviewer).exists()):
+        raise GameRuleError("Своята заявка (или тази на отбора си) не проверяваш. Ще я реши друг ръководител или учител.")
     if claim.captain_id:
         raise GameRuleError("Заявката е част от отбор – решава се със заявката на капитана.")
 
@@ -314,7 +316,11 @@ def _take_mission_rewards(claim):
 
 
 def _teacher_says(claim):
-    return f" Учителят: „{claim.review_comment}“" if claim.review_comment else ""
+    if not claim.review_comment:
+        return ""
+    reviewer = claim.reviewed_by
+    who = f"{reviewer.nickname} (ръководител)" if reviewer and reviewer.is_student else "Учителят"
+    return f" {who}: „{claim.review_comment}“"
 
 
 def reject_claim(claim, reviewer, comment=""):
@@ -334,7 +340,10 @@ def pending_claims_for(reviewer):
         "mission", "student", "student__school_class").prefetch_related("files", "team__student__school_class")
     if reviewer.is_admin_role:
         return claims
-    return claims.filter(mission__in=missions_reviewed_by(reviewer))
+    claims = claims.filter(mission__in=missions_reviewed_by(reviewer))
+    if reviewer.is_student:  # ученикът ръководител не вижда своите заявки (и на отбора си)
+        claims = claims.exclude(student=reviewer).exclude(team__student=reviewer).distinct()
+    return claims
 
 
 # ---------- Бонус XP от учител ----------

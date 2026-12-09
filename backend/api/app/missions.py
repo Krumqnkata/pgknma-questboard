@@ -4,7 +4,6 @@
 
 Тук няма правила на играта: те са в missions/services.py и missions/deadlines.py.
 """
-from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -16,7 +15,6 @@ from economy.models import GameSettings
 from missions.deadlines import (
     apply_extensions, can_submit, deadline_for, missions_to_extend, unused_passes, use_pass, why_not_extend, with_extension,
 )
-from missions.leaders import accept_proposal, proposal_json
 from missions.models import Claim, Mission
 from missions.services import (
     GameRuleError, leave_team, missions_for_student, missions_reviewed_by, open_first, submit_claim, visible_to,
@@ -24,11 +22,10 @@ from missions.services import (
 from web.forms import ClaimForm, HomeworkForm, MissionForm
 
 from .common import (
-    STUDENT, TEACHER, claim_json, done, endpoint, file_list, full_name, guild_json, iso, mission_card, problem,
+    LEADER, STUDENT, TEACHER, claim_json, done, endpoint, file_list, full_name, guild_json, iso, mission_card, problem,
     student_for_teacher,
 )
 from .forms import form_errors, form_schema
-from .leaders import proposal_for_teacher
 
 
 @endpoint(["GET"], roles=[STUDENT, TEACHER])
@@ -131,7 +128,9 @@ def _student_detail(request, pk):
         pk=pk,
     )
     my_claim = Claim.objects.filter(mission=mission, student=student).select_related("captain__student").first()
-    can_claim = can_submit(student, mission, my_claim) and (my_claim is None or my_claim.status == Claim.Status.REJECTED)
+    is_mine = mission.created_by_id == student.pk  # пусната от този ученик ръководител: не я заявява
+    can_claim = not is_mine and can_submit(student, mission, my_claim) and (
+        my_claim is None or my_claim.status == Claim.Status.REJECTED)
     team = []
     if my_claim and mission.is_group:
         lead = my_claim.captain or my_claim
@@ -145,6 +144,7 @@ def _student_detail(request, pk):
         if my_claim else None,
         team=team,
         can_claim=can_claim,
+        is_mine=is_mine,
         my_deadline=iso(deadline_for(student, mission, my_claim)),
         can_extend=not why_not_extend(student, mission),
         passes=unused_passes(student).count(),
@@ -217,36 +217,27 @@ def _save(request, form, message):
     if not form.is_valid():
         return form_errors(form)
     mission = form.save()
-    return done(message.format(title=mission.title), id=mission.pk)
+    return done(message.format(title=mission.title), id=mission.pk, guild=mission.guild_id)
 
 
 def _post(request):
     return (request.POST, request.FILES) if request.method == "POST" else (None, None)
 
 
-@endpoint(["GET", "POST"], roles=[TEACHER])
+@endpoint(["GET", "POST"], roles=[TEACHER, LEADER])
 def mission_create(request):
+    """Учителят пуска мисия или домашна; ученикът ръководител – мисия за гилдията си (web/forms.py)."""
     data, files = _post(request)
     if request.GET.get("kind") == "homework":
+        if not request.user.is_teacher:
+            return problem("Домашни задават само учителите.", code=403)
         form = HomeworkForm(data, files, instance=Mission(created_by=request.user, kind=Mission.Kind.HOMEWORK))
         return _save(request, form, "Домашната „{title}“ е зададена.")
-    proposal = proposal_for_teacher(request)  # ?proposal=<номер>: мисия от предложение на ученик ръководител
-    if proposal is None:
-        form = MissionForm(data, files, instance=Mission(created_by=request.user))
-        return _save(request, form, "Мисията „{title}“ е публикувана.")
-    initial = {"title": proposal.title, "description": proposal.description, "criteria": proposal.criteria,
-               "guild": proposal.guild_id}
-    form = MissionForm(data, files, instance=Mission(created_by=request.user), initial=initial)
-    with transaction.atomic():
-        response = _save(request, form, "Мисията „{title}“ е публикувана. Ученикът ще види, че предложението му е прието.")
-        if request.method == "POST" and response.status_code == 200:
-            accept_proposal(request.user, proposal, Mission.objects.get(pk=response.data["id"]))
-    if request.method == "GET":
-        response.data["proposal"] = proposal_json(proposal)
-    return response
+    form = MissionForm(data, files, instance=Mission(created_by=request.user))
+    return _save(request, form, "Мисията „{title}“ е публикувана.")
 
 
-@endpoint(["GET", "POST"], roles=[TEACHER])
+@endpoint(["GET", "POST"], roles=[TEACHER, LEADER])
 def mission_edit(request, pk):
     # Само авторът редактира мисията си. За чужда мисия: 404.
     mission = get_object_or_404(Mission, pk=pk, created_by=request.user)

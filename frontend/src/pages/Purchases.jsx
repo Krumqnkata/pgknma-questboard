@@ -25,7 +25,7 @@ export default function Purchases() {
                   <tr key={purchase.id}>
                     <td>{purchase.student.name}<br /><span className="muted small">{purchase.student.nickname}, {purchase.student.school_class}</span></td>
                     <td><strong>{purchase.name}</strong>{purchase.sponsor && <><br /><span className="muted small">от {purchase.sponsor}</span></>}</td>
-                    <td>{dayTime(purchase.purchased_at)}</td>
+                    <td className="date">{dayTime(purchase.purchased_at)}</td>
                     <td className="num">
                       <button type="button" className="btn btn-outline btn-small" disabled={busy}
                         onClick={() => run(() => api.post(app(`purchases/${purchase.id}/use/`)))}>

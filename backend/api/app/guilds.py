@@ -4,21 +4,23 @@
 Правилата са в quizzes/services.py и accounts/guilds.py.
 """
 from django.db.models import Count, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 
 from accounts.guilds import leave_guild, main_change_days, make_main, next_main_change, student_led_guilds
 from accounts.models import Guild, User
 from assistant_bridge.services import AssistantError, draft_questions
 from missions.errors import GameRuleError
-from missions.leaders import proposal_json, proposals_for
 from quizzes.models import Attempt, GuildTest, Question, TestSession
 from quizzes.services import (
     answer_question, close_session, current_question, finish_expired, note_left_page, open_session, save_drafts,
-    min_questions, session_minutes, start_attempt, tests_for, void_attempt,
+    manages_test, min_questions, session_minutes, start_attempt, tests_for, void_attempt,
 )
 from web.forms import GuildTestForm, QuestionDraftForm, QuestionForm
 
-from .common import STUDENT, TEACHER, done, endpoint, full_name, guild_json, iso, problem, student_for_teacher
+from .common import (
+    LEADER, STUDENT, TEACHER, done, endpoint, full_name, guild_json, iso, problem, student_for, student_for_teacher,
+)
 from .forms import form_errors, form_schema
 
 
@@ -96,8 +98,7 @@ def _teacher_guilds(request):
                              for attempt in Attempt.objects.filter(test__guild=guild).exclude(
                                  status=Attempt.Status.RUNNING).select_related("student__school_class", "test")[:8]],
             })
-    proposals = proposals_for(teacher).order_by("created_at")
-    return done(guilds=rows, mine=mine, proposals=[proposal_json(item) for item in proposals])
+    return done(guilds=rows, mine=mine)
 
 
 @endpoint(["POST"], roles=[STUDENT])
@@ -172,9 +173,21 @@ def test_left(request, pk):
 
 # ---------- Тестове (учител) ----------
 
-@endpoint(["GET"], roles=[TEACHER])
+def _tests_for(user):
+    """Учителят вижда всички тестове, ученикът ръководител – тези на гилдиите, които води."""
+    tests = GuildTest.objects.select_related("guild", "created_by")
+    if user.is_student:
+        tests = tests.filter(guild__in=student_led_guilds(user))
+    return tests
+
+
+def _author(test):
+    return test.created_by.nickname if test.created_by.is_student else full_name(test.created_by)
+
+
+@endpoint(["GET"], roles=[TEACHER, LEADER])
 def test_list(request):
-    tests = GuildTest.objects.select_related("guild", "created_by").annotate(
+    tests = _tests_for(request.user).annotate(
         ready=Count("questions", filter=Q(questions__is_approved=True), distinct=True),
         drafts=Count("questions", filter=Q(questions__is_approved=False), distinct=True),
     ).order_by("guild__name", "kind", "title")
@@ -182,7 +195,7 @@ def test_list(request):
         attempts_count=Count("attempts")).order_by("-opened_at", "-pk")[:8]
     return done(
         tests=[{**test_json(test), "ready": test.ready, "drafts": test.drafts,
-                "is_mine": test.created_by_id == request.user.pk, "author": full_name(test.created_by)}
+                "is_mine": _can_edit(request.user, test), "author": _author(test)}
                for test in tests],
         sessions=[{"id": item.pk, "test": item.test.title, "guild": str(item.test.guild), "code": item.code,
                    "opened_at": iso(item.opened_at), "is_open": item.is_open, "attempts": item.attempts_count}
@@ -192,9 +205,10 @@ def test_list(request):
     )
 
 
-@endpoint(["GET", "POST"], roles=[TEACHER])
+@endpoint(["GET", "POST"], roles=[TEACHER, LEADER])
 def test_create(request):
-    form = GuildTestForm(request.POST if request.method == "POST" else None, instance=GuildTest(created_by=request.user))
+    form = GuildTestForm(request.POST if request.method == "POST" else None, instance=GuildTest(created_by=request.user),
+                         editor=request.user)
     if request.method == "GET":
         return done(form=form_schema(form))
     if not form.is_valid():
@@ -203,12 +217,22 @@ def test_create(request):
     return done("Тестът е създаден. Добавете въпросите.", id=test.pk)
 
 
+def _can_edit(user, test):
+    """Учителят редактира своите тестове; учениците ръководители – всички тестове на гилдията си."""
+    if user.is_student:  # само докато води гилдията на теста
+        return manages_test(user, test)
+    return test.created_by_id == user.pk
+
+
 def _my_test(request, pk):
-    """Редактира само авторът, но всеки учител може да пусне теста."""
-    return get_object_or_404(GuildTest.objects.select_related("guild"), pk=pk, created_by=request.user)
+    """Тест, който потребителят може да редактира. Чужд тест: 404. Пуска се от всеки, който го управлява."""
+    test = get_object_or_404(GuildTest.objects.select_related("guild"), pk=pk)
+    if not _can_edit(request.user, test):
+        raise Http404("Няма такъв тест.")
+    return test
 
 
-@endpoint(["GET"], roles=[TEACHER])
+@endpoint(["GET"], roles=[TEACHER, LEADER])
 def test_edit(request, pk):
     test = _my_test(request, pk)
     return done(
@@ -216,23 +240,23 @@ def test_edit(request, pk):
         questions=[{"id": question.pk, "text": question.text, "kind_label": question.get_kind_display(),
                     "seconds": question.time_limit, "answers": question.answers, "is_approved": question.is_approved}
                    for question in test.questions.order_by("is_approved", "id")],
-        settings_form=form_schema(GuildTestForm(instance=test)),
+        settings_form=form_schema(GuildTestForm(instance=test, editor=request.user)),
         question_form=form_schema(QuestionForm(instance=Question(test=test))),
         draft_form=form_schema(QuestionDraftForm()),
         min_questions=min_questions(),
     )
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def test_settings(request, pk):
-    form = GuildTestForm(request.POST, instance=_my_test(request, pk))
+    form = GuildTestForm(request.POST, instance=_my_test(request, pk), editor=request.user)
     if not form.is_valid():
         return form_errors(form)
     form.save()
     return done("Промените са запазени.")
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def question_add(request, pk):
     form = QuestionForm(request.POST, instance=Question(test=_my_test(request, pk)))
     if not form.is_valid():
@@ -241,7 +265,7 @@ def question_add(request, pk):
     return done("Въпросът е добавен.")
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def question_draft(request, pk):
     """Асистентът предлага въпроси. Те са чернови, докато учителят не ги одобри."""
     test = _my_test(request, pk)
@@ -258,7 +282,7 @@ def question_draft(request, pk):
     return done(f"Асистентът предложи {saved} въпроса. Прегледайте ги и одобрете верните.")
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def question_action(request, pk, question):
     """Одобрява или изтрива въпрос от теста."""
     item = get_object_or_404(_my_test(request, pk).questions, pk=question)
@@ -272,7 +296,7 @@ def question_action(request, pk, question):
     return problem("Непознато действие.")
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def session_open(request, pk):
     test = get_object_or_404(GuildTest, pk=pk)
     minutes = str(request.data.get("minutes", ""))
@@ -286,7 +310,7 @@ def session_open(request, pk):
     return done(id=session.pk)
 
 
-@endpoint(["GET"], roles=[TEACHER])
+@endpoint(["GET"], roles=[TEACHER, LEADER])
 def test_session(request, pk):
     session = get_object_or_404(TestSession.objects.select_related("test", "test__guild"), pk=pk, teacher=request.user)
     finish_expired(session)
@@ -294,11 +318,11 @@ def test_session(request, pk):
     return done(
         session={"id": session.pk, "test": session.test.title, "guild": str(session.test.guild), "code": session.code,
                  "is_open": session.is_open, "expires_at": iso(session.expires_at)},
-        attempts=[{**attempt_json(attempt), "student": student_for_teacher(attempt.student)} for attempt in attempts],
+        attempts=[{**attempt_json(attempt), "student": student_for(request.user, attempt.student)} for attempt in attempts],
     )
 
 
-@endpoint(["POST"], roles=[TEACHER])
+@endpoint(["POST"], roles=[TEACHER, LEADER])
 def session_action(request, pk):
     """Спира теста или анулира опит на ученик (с причина, която ученикът вижда)."""
     session = get_object_or_404(TestSession, pk=pk, teacher=request.user)

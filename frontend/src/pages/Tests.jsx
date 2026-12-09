@@ -74,7 +74,7 @@ export default function Tests() {
                   {data.sessions.map((item) => (
                     <tr key={item.id}>
                       <td><Link to={`/tests/sessions/${item.id}/`}>{item.test}</Link> <span className="muted small">{item.guild}</span></td>
-                      <td>{dayTime(item.opened_at)}</td><td className="num">{item.attempts}</td>
+                      <td className="date">{dayTime(item.opened_at)}</td><td className="num">{item.attempts}</td>
                       <td>{item.is_open ? <Status status="approved">пуснат, код {item.code}</Status> : <Status>приключил</Status>}</td>
                     </tr>
                   ))}

@@ -13,7 +13,7 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.guilds import can_join, join_guild, remove_guild
+from accounts.guilds import can_join, join_guild, remove_guild, student_led_guilds
 from accounts.models import MAX_GUILDS, User
 from badges.services import award_badges
 from economy.models import GameSettings
@@ -39,11 +39,20 @@ def session_minutes():
     return rules.quiz_min_minutes, rules.quiz_max_minutes
 
 
-# ---------- Сесии (учител) ----------
+# ---------- Кой управлява тестовете ----------
+
+def manages_test(user, test):
+    """Учителят и администраторът – всеки тест; ученикът ръководител – тестовете на гилдията, която води."""
+    if user.is_teacher or user.is_admin_role:
+        return True
+    return test.guild_id in {guild.pk for guild in student_led_guilds(user)}
+
+
+# ---------- Сесии (учител или ученик ръководител) ----------
 
 def open_session(teacher, test, minutes):
-    if not (teacher.is_teacher or teacher.is_admin_role):
-        raise GameRuleError("Само учител може да пусне тест.")
+    if not manages_test(teacher, test):
+        raise GameRuleError("Тест пуска учител или ученик ръководител на гилдията.")
     if not test.is_active:
         raise GameRuleError("Тестът не е активен.")
     needed = min_questions()
@@ -61,7 +70,7 @@ def open_session(teacher, test, minutes):
 
 def close_session(teacher, session):
     if not (teacher.is_admin_role or session.teacher_id == teacher.pk):
-        raise GameRuleError("Сесията може да спре само учителят, който я е пуснал.")
+        raise GameRuleError("Сесията може да спре само този, който я е пуснал.")
     if session.is_open:
         session.expires_at = timezone.now()
         session.save(update_fields=["expires_at"])
@@ -72,6 +81,8 @@ def close_session(teacher, session):
 def why_not(student, test, now=None):
     """Защо ученикът не може да реши теста сега; празен текст – може."""
     now = now or timezone.now()
+    if test.guild_id in {guild.pk for guild in student_led_guilds(student)}:
+        return "Ръководителите не решават тестовете на гилдията си, защото виждат въпросите."
     attempts = Attempt.objects.filter(student=student, test=test).exclude(status=Attempt.Status.VOID)
     if attempts.filter(status=Attempt.Status.RUNNING, deadline__gt=now).exists():
         return "Вече решаваш този тест."
@@ -239,7 +250,7 @@ def void_attempt(teacher, attempt, why):
     if len(why) < 3:
         raise GameRuleError("Напишете защо анулирате опита.")
     if not (teacher.is_admin_role or attempt.session.teacher_id == teacher.pk):
-        raise GameRuleError("Опитът може да анулира само учителят, пуснал теста.")
+        raise GameRuleError("Опитът може да анулира само този, който е пуснал теста.")
     with transaction.atomic():
         attempt = _locked(attempt)
         if attempt.status == Attempt.Status.VOID:

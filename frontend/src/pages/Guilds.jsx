@@ -116,7 +116,7 @@ export default function Guilds() {
                     {data.attempts.map((attempt) => (
                       <tr key={attempt.id}>
                         <td>{attempt.test}<br /><span className="muted small">{attempt.guild}</span></td>
-                        <td>{dayTime(attempt.started_at)}</td>
+                        <td className="date">{dayTime(attempt.started_at)}</td>
                         <td className="num">{attempt.correct} от {attempt.total} ({attempt.percent}%)</td>
                         <td><Status status={attempt.status}>{attempt.status_label}</Status></td>
                       </tr>
