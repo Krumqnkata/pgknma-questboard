@@ -286,5 +286,10 @@ tr.gap td { padding: 0.2rem; text-align: center; color: var(--ink-soft); backgro
   .ranking .chip { gap: 0; padding: 0.3rem; font-size: 0; }
 }
 
-/* Довършване на имейла при вход (pages/Login.jsx) */
-.email-endings { margin-top: 0.5rem; }
+/* Имейлът при вход: име @ доставчик (components/EmailField.jsx) */
+.email-split { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.email-split > input { flex: 1 1 7rem; min-width: 0; }
+.email-at { font-size: 1.1rem; font-weight: 850; color: var(--ink-soft); }
+.email-split > select, .email-own { flex: 1 1 9rem; min-width: 0; }
+.email-own { display: flex; gap: 0.4rem; align-items: center; }
+.email-own input { flex: 1; min-width: 0; }

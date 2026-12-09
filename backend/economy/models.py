@@ -27,7 +27,11 @@ LOGO_MAX_BYTES = 1024 * 1024
 
 
 # Текстовете по подразбиране в „Настройки на играта“ (администраторът ги сменя)
-EMAIL_DOMAINS = "pgknma.space\ngmail.com\nabv.bg\nyahoo.com\noutlook.com\nmail.bg\nhotmail.com\nicloud.com"
+# Доставчиците в падащото меню при вход: училищният домейн, профилите от МОН и най-ползваните пощи.
+EMAIL_DOMAINS = "\n".join([
+    "pgknma.space", "edu.mon.bg", "gmail.com", "abv.bg", "yahoo.com", "outlook.com", "hotmail.com", "live.com",
+    "mail.bg", "dir.bg", "icloud.com", "proton.me", "gmx.com", "aol.com",
+])
 DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 REVIEW_COMMENTS = "Браво!\nМного добре!\nЛипсва снимка.\nОпиши повече.\nМини през мен."
 LANDING_TITLE = "Училищният живот като игра"
@@ -148,9 +152,9 @@ class GameSettings(models.Model):
         help_text="Показва се в условията за ползване и политиката за поверителност.",
     )
     email_domains = models.TextField(
-        "домейни за довършване на имейла", blank=True, default=EMAIL_DOMAINS,
-        help_text="По един на ред, най-честият първи. При вход под полето за имейл се появяват като бутони "
-                  "(напр. „@gmail.com“) и довършват адреса с едно натискане. Празно: без подсказки.",
+        "доставчици на имейл при вход", blank=True, default=EMAIL_DOMAINS,
+        help_text="По един на ред, най-честият първи. При вход след „@“ има падащо меню с тях, а последната опция "
+                  "„друг“ позволява домейнът да се напише на ръка. Празно: целият имейл се пише на ръка.",
     )
 
     # --- Блогът на училището (web/blog.py) ---
