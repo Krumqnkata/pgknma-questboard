@@ -106,3 +106,21 @@ class TextSettingsTests(AppClientMixin, TestCase):
         self.assertTrue(system.startswith(prompts.HINT))
         self.assertTrue(system.endswith("Обръщай се на ти."))
         self.assertEqual(prompts.with_notes(prompts.HINT, "  "), prompts.HINT)
+
+
+class EmailDomainTests(AppClientMixin, TestCase):
+    def test_guests_get_the_domains_for_the_login_form(self):
+        change(email_domains="@Gmail.com\n\n abv.bg \ngmail.com")
+        self.assertEqual(self.get_ok("session/")["email_domains"], ["gmail.com", "abv.bg"])
+
+    def test_signed_in_users_do_not_need_them(self):
+        self.as_user(make_student())
+        self.assertEqual(self.get_ok("session/")["email_domains"], [])
+
+    def test_only_real_domains_are_accepted(self):
+        rules = GameSettings.load()
+        rules.email_domains = "gmail.com\nне е домейн\nabv"
+        with self.assertRaisesMessage(ValidationError, "не е домейн, abv"):
+            rules.full_clean()
+        rules.email_domains = "pgknma.space\nmail.bg"
+        rules.full_clean()

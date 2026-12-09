@@ -285,3 +285,6 @@ tr.gap td { padding: 0.2rem; text-align: center; color: var(--ink-soft); backgro
   .ranking th:nth-child(4), .ranking td:nth-child(4) { display: none; }
   .ranking .chip { gap: 0; padding: 0.3rem; font-size: 0; }
 }
+
+/* Довършване на имейла при вход (pages/Login.jsx) */
+.email-endings { margin-top: 0.5rem; }

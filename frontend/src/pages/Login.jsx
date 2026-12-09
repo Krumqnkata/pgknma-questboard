@@ -2,10 +2,22 @@
  * Вход с училищния имейл и паролата от администратора.
  * След много грешни пароли входът спира за няколко минути (backend/accounts/lockout.py).
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useTitle } from "../hooks";
 import { useSession } from "../session";
+
+/**
+ * Домейните, с които може да се довърши имейлът: „ivan“ или „ivan@g“ → gmail.com...
+ * Списъкът е от „Настройки на играта“ (session.email_domains). Нищо, ако адресът е пълен.
+ */
+function domainsFor(email, domains) {
+  const at = email.indexOf("@");
+  const local = at === -1 ? email : email.slice(0, at);
+  const typed = at === -1 ? "" : email.slice(at + 1).toLowerCase();
+  if (!local || /\s/.test(local) || domains.includes(typed)) return [];
+  return domains.filter((domain) => domain.startsWith(typed)).slice(0, 4);
+}
 
 /** Връщаме се само към страница от нашия сайт: защита от пренасочване към чужд сайт. */
 function safeNext(value) {
@@ -14,14 +26,21 @@ function safeNext(value) {
 
 export default function Login() {
   useTitle("Вход");
-  const { user, login, school } = useSession();
+  const { user, login, school, email_domains: domains = [] } = useSession();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const passwordField = useRef(null);
   const next = safeNext(params.get("next"));
+  const endings = domainsFor(email, domains);
+
+  function finish(domain) {
+    setEmail(`${email.split("@")[0]}@${domain}`);
+    passwordField.current?.focus();
+  }
 
   if (user) return <Navigate to={user.must_change_password ? "/password/" : next} replace />;
 
@@ -52,11 +71,19 @@ export default function Login() {
         <div className="field">
           <label htmlFor="email">Имейл</label>
           <input id="email" type="email" autoComplete="email" required autoFocus value={email}
-            onChange={(e) => setEmail(e.target.value)} />
+            onChange={(e) => setEmail(e.target.value.trim())} />
+          {endings.length > 0 && (
+            <div className="quick email-endings" role="group" aria-label="Довърши имейла">
+              {endings.map((domain) => (
+                <button key={domain} type="button" onClick={() => finish(domain)}
+                  aria-label={`${email.split("@")[0]}@${domain}`}>@{domain}</button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="field">
           <label htmlFor="password">Парола</label>
-          <input id="password" type="password" autoComplete="current-password" required value={password}
+          <input id="password" ref={passwordField} type="password" autoComplete="current-password" required value={password}
             onChange={(e) => setPassword(e.target.value)} />
         </div>
         <button type="submit" className="btn btn-block btn-big" disabled={busy}>{busy ? "Влизане..." : "Влез"}</button>

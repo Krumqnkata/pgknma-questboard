@@ -24,7 +24,7 @@ class GameSettingsAdmin(ModelAdmin):
             "assistant_status", "assistant_enabled", "llm_provider", "llm_model", "assistant_daily_limit",
             "assistant_notes",
         ]}),
-        ("Училище", {"fields": ["school_name", "school_logo", "contact_email"]}),
+        ("Училище", {"fields": ["school_name", "school_logo", "contact_email", "email_domains"]}),
         ("Блог на училището", {"fields": ["blog_url", "blog_api_url", "blog_news", "blog_events", "blog_songs"]}),
         ("Бонус XP от учител", {"fields": ["bonus_max_xp", "bonus_weekly_xp", "undo_days"]}),
         ("Доказателства и проверка", {"fields": [

@@ -10,6 +10,7 @@
 някога се размине с него, „Проверка на системата“ и командата recount_points
 го преизчисляват.
 """
+import re
 import uuid
 
 from django.conf import settings
@@ -26,6 +27,8 @@ LOGO_MAX_BYTES = 1024 * 1024
 
 
 # Текстовете по подразбиране в „Настройки на играта“ (администраторът ги сменя)
+EMAIL_DOMAINS = "pgknma.space\ngmail.com\nabv.bg\nyahoo.com\noutlook.com\nmail.bg\nhotmail.com\nicloud.com"
+DOMAIN = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 REVIEW_COMMENTS = "Браво!\nМного добре!\nЛипсва снимка.\nОпиши повече.\nМини през мен."
 LANDING_TITLE = "Училищният живот като игра"
 LANDING_TEXT = ("Учителите пускат мисии, учениците ги изпълняват и печелят опит, нива и монети. "
@@ -143,6 +146,11 @@ class GameSettings(models.Model):
     contact_email = models.EmailField(
         "имейл за връзка", blank=True,
         help_text="Показва се в условията за ползване и политиката за поверителност.",
+    )
+    email_domains = models.TextField(
+        "домейни за довършване на имейла", blank=True, default=EMAIL_DOMAINS,
+        help_text="По един на ред, най-честият първи. При вход под полето за имейл се появяват като бутони "
+                  "(напр. „@gmail.com“) и довършват адреса с едно натискане. Празно: без подсказки.",
     )
 
     # --- Блогът на училището (web/blog.py) ---
@@ -269,6 +277,14 @@ class GameSettings(models.Model):
         super().clean()
         if self.quiz_min_minutes and self.quiz_max_minutes and self.quiz_min_minutes > self.quiz_max_minutes:
             raise ValidationError({"quiz_max_minutes": "Най-дългото време не може да е по-малко от най-краткото."})
+        wrong = [domain for domain in self.email_domain_list() if not DOMAIN.match(domain)]
+        if wrong:
+            raise ValidationError({"email_domains": "Не е домейн: " + ", ".join(wrong) + ". Пример: gmail.com"})
+
+    def email_domain_list(self):
+        """Домейните за подсказка при вход: без „@“ и празни редове, само веднъж всеки."""
+        domains = [line.strip().lower().lstrip("@") for line in self.email_domains.splitlines()]
+        return list(dict.fromkeys(domain for domain in domains if domain))
 
     def review_comment_list(self):
         return [line.strip() for line in self.review_comments.splitlines() if line.strip()]

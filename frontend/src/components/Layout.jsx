@@ -83,17 +83,22 @@ function CookieNote() {
 }
 
 /*
- * Асистентът: бутонът е в менюто (отстрани на компютър, горе до звънчето на телефон),
- * а не да плава над страницата и да закрива бутони. Прозорецът с разговора се отваря
- * долу вдясно само при нужда.
+ * Асистентът: кръгъл бутон долу вдясно, а над него прозорецът с разговора.
+ * Страницата отдолу има празно място за бутона (styles/components.css → .main),
+ * затова последното съдържание винаги може да се превърти над него.
  */
-function AssistantButton({ open, onToggle, withLabel = false, className }) {
+function Assistant() {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
-    <button type="button" className={className} onClick={onToggle} aria-expanded={open} aria-controls="assistant-popup"
-      aria-label={withLabel ? undefined : "Асистент"}>
-      <span className={withLabel ? "side-icon" : "icon-wrap"}><Icon name={open ? "close" : "chat"} size={withLabel ? 20 : 22} /></span>
-      {withLabel && <span>Асистент</span>}
-    </button>
+    <>
+      <button type="button" className={`assistant-fab${open ? " is-open" : ""}`} onClick={() => setOpen(!open)}
+        aria-expanded={open} aria-controls="assistant-popup" aria-label={open ? "Затвори асистента" : "Асистент"}
+        title="Асистент">
+        <Icon name={open ? "close" : "chat"} size={24} /><span className="fab-label">Асистент</span>
+      </button>
+      {open && <AssistantPopup onClose={close} />}
+    </>
   );
 }
 
@@ -134,9 +139,6 @@ export default function Layout() {
   const menu = (user && MENUS[user.role]) || [];
   const count = (item) => (item.count && counts?.[item.count]) || 0;
   const name = user?.nickname || user?.name || user?.email;
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
-  const toggleAssistant = () => setAssistantOpen((open) => !open);
   // Асистентът не се показва на своята страница и докато се решава тест.
   const assistant = assistantOn && user && user.role !== "admin" && !user.must_change_password
     && !pathname.startsWith("/assistant") && !pathname.startsWith("/tests/attempt");
@@ -168,7 +170,6 @@ export default function Layout() {
             )}
           </nav>
           <div className="side-foot">
-            {assistant && <AssistantButton open={assistantOpen} onToggle={toggleAssistant} withLabel className="side-link" />}
             <ThemeToggle withLabel />
             <Link className="side-me" to="/profile/">
               {user.avatar ? <Avatar avatar={user.avatar} size={38} /> : <span className="side-icon"><Icon name="users" /></span>}
@@ -184,7 +185,6 @@ export default function Layout() {
       <header className="topbar">
         <Brand school={school} />
         <div className="tools">
-          {assistant && <AssistantButton open={assistantOpen} onToggle={toggleAssistant} className="icon-button" />}
           {user?.role === "student" && (
             <Link className="icon-button bell" to="/notifications/"
               aria-label={counts?.notifications ? `Известия: ${counts.notifications} нови` : "Известия"}>
@@ -223,7 +223,7 @@ export default function Layout() {
         </nav>
       )}
 
-      {assistant && assistantOpen && <AssistantPopup onClose={closeAssistant} />}
+      {assistant && <Assistant />}
       <CookieNote />
     </div>
   );

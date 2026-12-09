@@ -96,6 +96,8 @@ def session_json(request):
         "guild_styles": [guild_style(guild) for guild in Guild.objects.all()],  # цветовете на всяка гилдия
         "counts": counts,
         "time_zone": settings.TIME_ZONE,
+        # за довършване на имейла при вход (pages/Login.jsx); нужни са само преди вход
+        "email_domains": [] if user.is_authenticated else rules.email_domain_list(),
         **extra,
     }
 
