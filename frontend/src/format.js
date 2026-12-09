@@ -60,6 +60,11 @@ export const isSoon = (deadline) => new Date(deadline) - Date.now() <= 3 * 86400
 export const isNew = (created) => Date.now() - new Date(created) <= 3 * 86400000;
 
 /** Единствено или множествено число: plural(1, "монета", "монети") → „1 монета“. */
+/** Адресът на формата за копие на мисия: попълнена като нея, без срока. */
+export function copyLink(mission) {
+  return `/${mission.is_homework ? "homework" : "missions"}/new/?copy=${mission.id}`;
+}
+
 export function plural(count, one, many) {
   return `${count} ${Math.abs(count) === 1 ? one : many}`;
 }

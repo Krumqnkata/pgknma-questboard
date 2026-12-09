@@ -9,6 +9,7 @@ import { day, dayTime } from "../format";
 import { useAction, useData, useTitle } from "../hooks";
 import { GuildIcon } from "../components/Icon";
 import { Page, PageHead, Status, Table } from "../components/ui";
+import ChallengeBoard from "../components/ChallengeBoard";
 
 function StartTest({ running }) {
   const [code, setCode] = useState("");
@@ -61,6 +62,7 @@ export default function Guilds() {
             <PageHead title="Гилдии"
               text="Гилдията е според интересите ти. Можеш да си в две. Влиза се с входен тест, а членовете решават и месечен тест за XP." />
             <StartTest running={data.running} />
+            <ChallengeBoard />
 
             <div className="guild-grid section">
               {data.guilds.map((guild) => (
@@ -86,6 +88,7 @@ export default function Guilds() {
                   {(guild.is_main || guild.is_second) && (
                     <div className="guild-actions">
                       {guild.i_lead && <Link className="btn btn-small" to={`/guilds/${guild.id}/lead/`}>Ръководство</Link>}
+                      <Link className="btn btn-outline btn-small" to={`/guilds/${guild.id}/wall/`}>Стена</Link>
                       {guild.is_second && !data.next_main_change && (
                         <button type="button" className="btn btn-outline btn-small" disabled={busy} onClick={() => post(guild, "main")}>
                           Направи основна</button>

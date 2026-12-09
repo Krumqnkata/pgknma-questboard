@@ -7,6 +7,7 @@ import { app } from "../api";
 import { dayTime } from "../format";
 import { useData, useTitle } from "../hooks";
 import { GuildChip, Page, PageHead, Status, Table } from "../components/ui";
+import ChallengeBoard from "../components/ChallengeBoard";
 
 /** Двете страници под „Гилдии“ в менюто на учителя. */
 export function GuildTabs() {
@@ -32,7 +33,8 @@ export default function TeacherGuilds() {
             <tbody>
               {data.guilds.map((guild) => (
                 <tr key={guild.id}>
-                  <td><GuildChip guild={guild} /><br /><span className="muted small">{guild.description}</span></td>
+                  <td><GuildChip guild={guild} /><br /><span className="muted small">{guild.description}</span>
+                    <br /><Link className="small" to={`/guilds/${guild.id}/wall/`}>Стена</Link></td>
                   <td>{guild.leaders.length ? guild.leaders.join(", ") : <span className="muted">няма отговорник</span>}
                     {guild.student_leaders.length > 0 && <><br /><span className="muted small">ученици: {guild.student_leaders.join(", ")}</span></>}</td>
                   <td className="num">{guild.members}</td>
@@ -40,6 +42,8 @@ export default function TeacherGuilds() {
               ))}
             </tbody>
           </Table>
+
+          <ChallengeBoard />
 
           {data.mine.map((row) => (
             <section key={row.guild.id} className={`section guild-led guild-${row.guild.id}`} aria-labelledby={`guild-${row.guild.id}`}>

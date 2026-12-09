@@ -23,6 +23,58 @@ def team_limit():
     return GameSettings.load().team_max_size
 
 
+class Quest(models.Model):
+    """
+    Куест: поредица от мисии (стъпки). Следващата стъпка се отключва, когато предишната
+    е потвърдена, а след последната ученикът получава бонус XP и по желание значка
+    (missions/quests.py).
+    """
+
+    title = models.CharField("заглавие", max_length=120)
+    description = models.TextField("описание", max_length=1500)
+    guild = models.ForeignKey(Guild, verbose_name="гилдия", on_delete=models.PROTECT, null=True, blank=True,
+                              related_name="quests", help_text="Празно: за всички ученици.")
+    reward_xp = models.PositiveIntegerField("бонус XP накрая", default=50,
+                                            help_text="Дава се, когато последната стъпка е потвърдена.")
+    reward_badge = models.ForeignKey(
+        "badges.Badge", verbose_name="значка накрая", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="quests", help_text="Значка с правило „Дава се от мисия“.",
+    )
+    is_active = models.BooleanField("активен", default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="създаден от", on_delete=models.PROTECT,
+                                   related_name="created_quests")
+    created_at = models.DateTimeField("създаден на", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "куест"
+        verbose_name_plural = "куестове"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class QuestCompletion(models.Model):
+    """Завършен куест: веднъж на ученик. Пази наградата, за да може да се отмени."""
+
+    quest = models.ForeignKey(Quest, verbose_name="куест", on_delete=models.CASCADE, related_name="completions")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="ученик", on_delete=models.CASCADE,
+                                related_name="quest_completions")
+    xp_entry = models.ForeignKey("economy.XPTransaction", verbose_name="бонус XP", on_delete=models.SET_NULL,
+                                 null=True, blank=True, related_name="+")
+    badge_award = models.ForeignKey("badges.StudentBadge", verbose_name="значка", on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    completed_at = models.DateTimeField("завършен на", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "завършен куест"
+        verbose_name_plural = "завършени куестове"
+        constraints = [models.UniqueConstraint(fields=["quest", "student"], name="one_completion_per_quest")]
+
+    def __str__(self):
+        return f"{self.student} – {self.quest}"
+
+
 class Mission(models.Model):
     class Kind(models.TextChoices):
         MISSION = "mission", "Мисия"
@@ -51,6 +103,30 @@ class Mission(models.Model):
         help_text="Може ли ученикът да използва „Удължен срок“. Махнете го, ако датата е твърда, напр. за събитие.",
     )
     is_active = models.BooleanField("активна", default=True)
+
+    # --- Повтаряща се мисия (missions/repeats.py) ---
+    class Repeat(models.IntegerChoices):
+        NEVER = 0, "не се повтаря"
+        WEEKLY = 1, "всяка седмица"
+        TWO_WEEKS = 2, "на 2 седмици"
+        FOUR_WEEKS = 4, "на 4 седмици"
+
+    repeat_weeks = models.PositiveSmallIntegerField(
+        "повтаря се", choices=Repeat.choices, default=Repeat.NEVER,
+        help_text="След срока сама се появява същата мисия със срок толкова седмици по-късно, напр. за дежурство.",
+    )
+    repeat_of = models.OneToOneField(
+        "self", verbose_name="предишно повторение", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="next_round", editable=False,
+    )
+
+    # --- Стъпка от куест ---
+    quest = models.ForeignKey(Quest, verbose_name="куест", on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name="steps", help_text="Мисията е стъпка от този куест.")
+    quest_step = models.PositiveSmallIntegerField(
+        "стъпка", null=True, blank=True,
+        help_text="Поредният номер в куеста. Стъпка се отключва, когато предишната е потвърдена.",
+    )
 
     # --- Отборна мисия ---
     is_group = models.BooleanField(
@@ -147,6 +223,18 @@ class Mission(models.Model):
             elif self.team_max > team_limit():
                 errors["team_max"] = f"Най-много {team_limit()} ученици в отбор."
 
+        if self.quest_id:
+            if self.is_homework:
+                errors["quest"] = "Домашна не може да е стъпка от куест."
+            elif self.quest.guild_id and self.guild_id != self.quest.guild_id:
+                errors["guild"] = f"Стъпките на куеста са от гилдия „{self.quest.guild}“."
+            if not self.quest_step:
+                errors["quest_step"] = "Напишете коя стъпка е (1, 2, 3...)."
+            elif self.quest.steps.exclude(pk=self.pk).filter(quest_step=self.quest_step).exists():
+                errors["quest_step"] = f"Куестът вече има стъпка {self.quest_step}."
+        elif self.quest_step:
+            self.quest_step = None  # стъпка без куест няма смисъл
+
         if errors:
             raise ValidationError(errors)
 
@@ -200,6 +288,12 @@ class Claim(models.Model):
     reviewed_at = models.DateTimeField("проверена на", null=True, blank=True)
     review_comment = models.TextField("коментар на учителя", blank=True)
 
+    # Стена на гилдията (missions/wall.py): само ако ученикът е избрал, и само след потвърждение.
+    on_wall = models.BooleanField("на стената на гилдията", default=False)
+    wall_hidden_reason = models.CharField("скрита от стената, защото", max_length=200, blank=True)
+    wall_hidden_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="скрита от", on_delete=models.SET_NULL,
+                                       null=True, blank=True, related_name="+")
+
 
     class Meta:
         verbose_name = "заявка"
@@ -214,6 +308,82 @@ class Claim(models.Model):
 
     def __str__(self):
         return f"{self.student} → {self.mission}"
+
+
+class WallReaction(models.Model):
+    """Реакция на съгилдиец към публикация на стената. Всеки вид – веднъж на човек."""
+
+    class Kind(models.TextChoices):
+        BRAVO = "bravo", "Браво"
+        FIRE = "fire", "Супер"
+        IDEA = "idea", "Идея"
+
+    claim = models.ForeignKey(Claim, verbose_name="публикация", on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="от", on_delete=models.CASCADE,
+                             related_name="wall_reactions")
+    kind = models.CharField("реакция", max_length=10, choices=Kind.choices)
+    created_at = models.DateTimeField("кога", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "реакция на стената"
+        verbose_name_plural = "реакции на стената"
+        constraints = [models.UniqueConstraint(fields=["claim", "user", "kind"], name="one_reaction_of_a_kind")]
+
+
+class GuildChallenge(models.Model):
+    """
+    Предизвикателство: обща цел за периода, напр. „40 изпълнени мисии“. Без гилдия всички
+    гилдии се състезават, всяка за същата цел; с гилдия – само тя. Когато периодът свърши,
+    всеки член на успяла гилдия получава наградата (missions/challenges.py).
+    """
+
+    class Goal(models.TextChoices):
+        MISSIONS = "missions", "потвърдени мисии"
+        XP = "xp", "спечелен XP"
+
+    title = models.CharField("заглавие", max_length=120)
+    goal = models.CharField("какво се брои", max_length=10, choices=Goal.choices, default=Goal.MISSIONS)
+    target = models.PositiveIntegerField("цел за гилдия", help_text="Колко трябва да събере всяка гилдия за периода.")
+    guild = models.ForeignKey(Guild, verbose_name="гилдия", on_delete=models.CASCADE, null=True, blank=True,
+                              related_name="challenges", help_text="Празно: всички гилдии се състезават.")
+    starts_on = models.DateField("от")
+    ends_on = models.DateField("до (включително)")
+    reward_xp = models.PositiveIntegerField("награда за всеки член (XP)", default=20)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="зададено от", on_delete=models.PROTECT,
+                                   related_name="created_challenges")
+    created_at = models.DateTimeField("създадено на", auto_now_add=True)
+    settled_at = models.DateTimeField("наградите са дадени на", null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "предизвикателство"
+        verbose_name_plural = "предизвикателства"
+        ordering = ["-ends_on", "-pk"]
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        super().clean()
+        if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
+            raise ValidationError({"ends_on": "Краят не може да е преди началото."})
+        if self.target == 0:
+            raise ValidationError({"target": "Целта е поне 1."})
+
+
+class ChallengeResult(models.Model):
+    """Докъде е стигнала гилдията, когато предизвикателството е приключило."""
+
+    challenge = models.ForeignKey(GuildChallenge, verbose_name="предизвикателство", on_delete=models.CASCADE,
+                                  related_name="results")
+    guild = models.ForeignKey(Guild, verbose_name="гилдия", on_delete=models.CASCADE, related_name="+")
+    value = models.PositiveIntegerField("събрано")
+    succeeded = models.BooleanField("успя")
+    rewarded = models.PositiveIntegerField("наградени ученици", default=0)
+
+    class Meta:
+        verbose_name = "резултат от предизвикателство"
+        verbose_name_plural = "резултати от предизвикателства"
+        constraints = [models.UniqueConstraint(fields=["challenge", "guild"], name="one_result_per_guild")]
 
 
 class DeadlineExtension(models.Model):

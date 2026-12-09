@@ -24,7 +24,9 @@ export default function Missions() {
           || (filter === "homework" ? mission.is_homework : mission.guild?.id === filter));
         return (
           <>
-            <PageHead title="Активни мисии" text="Избери мисия, изпълни я и заяви изпълнението. Учителят ще я провери." />
+            <PageHead title="Активни мисии" text="Избери мисия, изпълни я и заяви изпълнението. Учителят ще я провери.">
+              <Link className="btn btn-outline" to="/quests/">Куестове</Link>
+            </PageHead>
             <div className="filters" role="group" aria-label="Филтър по гилдия">
               <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
                 Всички <span className="muted">{data.missions.length}</span></button>

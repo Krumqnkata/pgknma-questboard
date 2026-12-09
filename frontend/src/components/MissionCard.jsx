@@ -27,6 +27,8 @@ export default function MissionCard({ mission, maxXp }) {
         <span className={`tag level-${level.slug}`}>{level.name.toLowerCase()}</span>
         {mission.is_homework && <span className="tag">домашна</span>}
         {mission.is_group && <span className="tag">отборна, до {mission.team_max}</span>}
+        {mission.repeat && <span className="tag">{mission.repeat}</span>}
+        {mission.quest && <span className="tag">куест, стъпка {mission.quest.step}</span>}
         {mission.has_reward && <span className="tag tag-reward"><Icon name="gift" size={13} />награда</span>}
         {!claim && isNew(mission.created_at) && <span className="tag tag-new">нова</span>}
         {mission.is_extended && <span className="tag">удължен срок</span>}

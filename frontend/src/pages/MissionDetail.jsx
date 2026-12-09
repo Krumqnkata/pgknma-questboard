@@ -6,7 +6,7 @@
 import { Fragment } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, app } from "../api";
-import { dayTime, fullDate } from "../format";
+import { copyLink, dayTime, fullDate } from "../format";
 import { useAction, useData, useTitle } from "../hooks";
 import { useSession } from "../session";
 import SchemaForm from "../components/Form";
@@ -22,6 +22,9 @@ function Facts({ mission, myDeadline, canClaim, teacher }) {
         <><dt>Домашна по</dt><dd>{mission.subject}</dd><dt>Класове</dt><dd>{mission.school_classes.join(", ")}</dd></>
       ) : <><dt>Гилдия</dt><dd><GuildChip guild={mission.guild} /></dd></>}
       <dt>Опит</dt><dd className="xp-value">{mission.xp} XP{mission.is_group && " на човек"}</dd>
+      {mission.quest && <><dt>Куест</dt><dd>Стъпка {mission.quest.step} от{" "}
+        <Link to={`/quests/${mission.quest.id}/`}>„{mission.quest.title}“</Link></dd></>}
+      {mission.repeat && <><dt>Повтаря се</dt><dd>{mission.repeat}</dd></>}
       {mission.is_group && <><dt>Отбор</dt><dd>от {mission.team_min} до {mission.team_max} ученици</dd></>}
       {mission.reward_badge && <><dt>Значка</dt><dd>{mission.reward_badge}</dd></>}
       {mission.reward_item && <><dt>Награда</dt><dd>{mission.reward_item.name}
@@ -86,6 +89,8 @@ function StudentView({ data, reload }) {
               {claim.review_comment && <p className="teacher-note"><strong>{claim.reviewer}:</strong> {claim.review_comment}</p>}
             </div>
           )}
+          {data.locked && <p className="note">{data.locked}{" "}
+            <Link to={`/quests/${mission.quest.id}/`}>Към куеста</Link></p>}
           {data.is_mine && (
             <p className="muted">Ти пусна тази мисия. Заявките по нея проверяваш в
               {" "}<Link to={`/guilds/${mission.guild?.id}/lead/`}>„Ръководство“</Link>.</p>
@@ -97,7 +102,7 @@ function StudentView({ data, reload }) {
               <SchemaForm schema={data.claim_form} action={app(`missions/${mission.id}/claim/`)} submit="Заяви изпълнение"
                 onDone={reload} />
             </>
-          ) : !claim && !data.is_mine && (
+          ) : !claim && !data.is_mine && !data.locked && (
             <p className="muted">{data.can_extend ? "Срокът мина, но още можеш да го удължиш." : "Мисията вече не приема заявки."}</p>
           )}
         </section>
@@ -156,7 +161,10 @@ function TeacherView({ data, reload }) {
         <aside className="side">
           <section className="panel">
             <Facts mission={mission} teacher />
-            {data.is_author && <Link className="btn btn-outline btn-small" to={`/missions/${mission.id}/edit/`}>Редактирай</Link>}
+            <div className="form-actions">
+              {data.is_author && <Link className="btn btn-outline btn-small" to={`/missions/${mission.id}/edit/`}>Редактирай</Link>}
+              <Link className="btn btn-outline btn-small" to={copyLink(mission)}>Копирай</Link>
+            </div>
           </section>
         </aside>
       </div>

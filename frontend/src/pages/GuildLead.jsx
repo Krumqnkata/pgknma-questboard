@@ -12,6 +12,7 @@ import Avatar from "../components/Avatar";
 import ReviewBox from "../components/ReviewBox";
 import { Files, Linkify } from "../components/parts";
 import { Empty, Page, PageHead, Status, Table } from "../components/ui";
+import ChallengeBoard from "../components/ChallengeBoard";
 
 function Description({ guild, reload }) {
   const [text, setText] = useState(guild.description);
@@ -45,6 +46,8 @@ export default function GuildLead() {
             text={`Водиш гилдията${data.co_leaders.length ? ` с ${data.co_leaders.join(", ")}` : ""}${data.teachers.length
               ? `. Учител отговорник: ${data.teachers.join(", ")}` : ""}.`}>
             <Link className="btn" to="/missions/new/">Нова мисия</Link>
+            <Link className="btn btn-outline" to={`/guilds/${data.guild.id}/wall/`}>Стена</Link>
+            <Link className="btn btn-outline" to="/quests/">Куестове</Link>
             <Link className="btn btn-outline" to="/tests/">Тестове</Link>
           </PageHead>
 
@@ -89,7 +92,10 @@ export default function GuildLead() {
                     <tr key={mission.id}>
                       <td><Link to={`/missions/${mission.id}/`}>{mission.title}</Link>
                         {!mission.is_open && <> <Status>затворена</Status></>}
-                        {mission.is_mine && <><br /><Link className="small" to={`/missions/${mission.id}/edit/`}>Редактирай</Link></>}</td>
+                        <span className="row-links">
+                          {mission.is_mine && <Link to={`/missions/${mission.id}/edit/`}>Редактирай</Link>}
+                          <Link to={`/missions/new/?copy=${mission.id}`}>Копирай</Link>
+                        </span></td>
                       <td className="num">{mission.xp}</td>
                       <td className="date">{day(mission.deadline)}</td>
                       <td className="num">{mission.pending || ""}</td>
@@ -100,6 +106,8 @@ export default function GuildLead() {
               </Table>
             ) : <p className="muted">Още няма мисии. Пусни първата.</p>}
           </section>
+
+          <ChallengeBoard guildId={data.guild.id} />
 
           <section className="section lead-cols">
             <div>

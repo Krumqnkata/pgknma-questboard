@@ -163,6 +163,9 @@ def mission_card(mission, claim=None):
         "team_min": mission.team_min,
         "team_max": mission.team_max,
         "has_reward": bool(mission.reward_badge_id or mission.reward_item_id),
+        "repeat": mission.get_repeat_weeks_display() if mission.repeat_weeks else "",  # напр. „всяка седмица“
+        "quest": {"id": mission.quest_id, "title": mission.quest.title, "step": mission.quest_step}
+        if mission.quest_id else None,
         "is_extended": getattr(mission, "is_extended", False),
         "done_count": getattr(mission, "done_count", None),
         "claim": claim_status(claim),

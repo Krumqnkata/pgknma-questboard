@@ -20,6 +20,7 @@ from accounts.models import Guild, User
 from economy.models import GameSettings, XPTransaction
 from economy.services import pending_claims_for
 from missions.models import Claim
+from questboard.upkeep import run_if_due
 from missions.services import missions_for_student
 from notifications.services import unread_count
 from web.blog import school_board
@@ -105,6 +106,7 @@ def session_json(request):
 @endpoint(["GET"], public=True)
 def session(request):
     """Кой е влязъл и данните за менюто. Браузърът го пита при всяко отваряне и след всяко действие."""
+    run_if_due()  # повторенията на мисиите и наградите от предизвикателствата (questboard/upkeep.py)
     get_token(request._request)  # слага бисквитката с CSRF ключа, който браузърът праща при всяко действие
     return done(**session_json(request))
 

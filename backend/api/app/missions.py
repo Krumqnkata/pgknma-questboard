@@ -4,7 +4,7 @@
 
 Тук няма правила на играта: те са в missions/services.py и missions/deadlines.py.
 """
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -15,7 +15,9 @@ from economy.models import GameSettings
 from missions.deadlines import (
     apply_extensions, can_submit, deadline_for, missions_to_extend, unused_passes, use_pass, why_not_extend, with_extension,
 )
-from missions.models import Claim, Mission
+from missions.models import Claim, Mission, Quest
+from missions.quests import can_manage, why_locked
+from missions.repeats import copy_values
 from missions.services import (
     GameRuleError, leave_team, missions_for_student, missions_reviewed_by, open_first, submit_claim, visible_to,
 )
@@ -129,7 +131,8 @@ def _student_detail(request, pk):
     )
     my_claim = Claim.objects.filter(mission=mission, student=student).select_related("captain__student").first()
     is_mine = mission.created_by_id == student.pk  # пусната от този ученик ръководител: не я заявява
-    can_claim = not is_mine and can_submit(student, mission, my_claim) and (
+    locked = why_locked(student, mission)  # стъпка от куест, преди предишната да е потвърдена
+    can_claim = not is_mine and not locked and can_submit(student, mission, my_claim) and (
         my_claim is None or my_claim.status == Claim.Status.REJECTED)
     team = []
     if my_claim and mission.is_group:
@@ -145,6 +148,7 @@ def _student_detail(request, pk):
         team=team,
         can_claim=can_claim,
         is_mine=is_mine,
+        locked=locked,
         my_deadline=iso(deadline_for(student, mission, my_claim)),
         can_extend=not why_not_extend(student, mission),
         passes=unused_passes(student).count(),
@@ -167,7 +171,7 @@ def mission_claim(request, pk):
         return form_errors(form)
     try:
         submit_claim(request.user, mission, form.cleaned_data["evidence"], form.cleaned_data.get("files", []),
-                     form.cleaned_data.get("teammates", []))
+                     form.cleaned_data.get("teammates", []), on_wall=form.cleaned_data.get("on_wall", False))
     except GameRuleError as error:
         return problem(error)
     return done("Заявката е изпратена. Учителят ще я провери.")
@@ -228,13 +232,36 @@ def _post(request):
 def mission_create(request):
     """Учителят пуска мисия или домашна; ученикът ръководител – мисия за гилдията си (web/forms.py)."""
     data, files = _post(request)
+    initial = _copy_of(request) or _quest_step(request)  # попълнена като копие или като нова стъпка от куест
     if request.GET.get("kind") == "homework":
         if not request.user.is_teacher:
             return problem("Домашни задават само учителите.", code=403)
-        form = HomeworkForm(data, files, instance=Mission(created_by=request.user, kind=Mission.Kind.HOMEWORK))
+        form = HomeworkForm(data, files, initial=initial,
+                            instance=Mission(created_by=request.user, kind=Mission.Kind.HOMEWORK))
         return _save(request, form, "Домашната „{title}“ е зададена.")
-    form = MissionForm(data, files, instance=Mission(created_by=request.user))
+    form = MissionForm(data, files, initial=initial, instance=Mission(created_by=request.user))
     return _save(request, form, "Мисията „{title}“ е публикувана.")
+
+
+def _quest_step(request):
+    """?quest=<номер>: новата мисия е следващата стъпка от куеста (и от неговата гилдия)."""
+    pk = request.GET.get("quest", "")
+    if not pk.isdigit():
+        return None
+    quest = get_object_or_404(Quest, pk=pk)
+    if not can_manage(request.user, quest):
+        return None
+    last = quest.steps.aggregate(last=Max("quest_step"))["last"] or 0
+    return {"quest": quest.pk, "quest_step": last + 1, "guild": quest.guild_id}
+
+
+def _copy_of(request):
+    """Стойностите на мисията, която се копира. Само от мисиите, които потребителят вижда в списъка си."""
+    pk = request.GET.get("copy", "")
+    if not pk.isdigit():
+        return None
+    mission = get_object_or_404(missions_reviewed_by(request.user), pk=pk)
+    return copy_values(mission)
 
 
 @endpoint(["GET", "POST"], roles=[TEACHER, LEADER])

@@ -8,12 +8,15 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 
 from missions.models import Claim, EvidenceFile, FileKind, MissionFile
+from missions.wall import can_see_post
 
 
 def can_see(user, claim):
     if user.pk == claim.student_id or claim.mission.can_be_reviewed_by(user):
         return True
-    return claim.team.filter(student=user).exists()  # съотборник на капитана
+    if claim.team.filter(student=user).exists():  # съотборник на капитана
+        return True
+    return can_see_post(user, claim)  # публикация на стената на гилдията
 
 
 def can_see_mission(user, mission):

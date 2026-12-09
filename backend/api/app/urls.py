@@ -1,7 +1,7 @@
 """Адресите на API-то за уеб приложението: /api/app/... (виж __init__.py)."""
 from django.urls import path
 
-from . import game, guilds, leaders, missions, reports, session
+from . import challenges, game, guilds, leaders, missions, portfolio, quests, reports, session, wall
 
 urlpatterns = [
     # Вход и общи данни
@@ -47,6 +47,18 @@ urlpatterns = [
     path("guilds/<int:pk>/main/", guilds.guild_main, name="app-guild-main"),
     path("guilds/<int:pk>/leave/", guilds.guild_leave, name="app-guild-leave"),
     path("guilds/<int:pk>/lead/", leaders.guild_lead, name="app-guild-lead"),
+    path("guilds/<int:pk>/wall/", wall.guild_wall, name="app-guild-wall"),
+    path("wall/<int:pk>/react/", wall.wall_react, name="app-wall-react"),
+    path("wall/<int:pk>/hide/", wall.wall_hide, name="app-wall-hide"),
+    path("wall/<int:pk>/remove/", wall.wall_remove, name="app-wall-remove"),
+    path("portfolio/", portfolio.portfolio, name="app-portfolio"),
+    path("challenges/", challenges.challenge_list, name="app-challenges"),
+    path("challenges/new/", challenges.challenge_create, name="app-challenge-create"),
+    path("challenges/<int:pk>/cancel/", challenges.challenge_cancel, name="app-challenge-cancel"),
+    path("quests/", quests.quest_list, name="app-quests"),
+    path("quests/new/", quests.quest_create, name="app-quest-create"),
+    path("quests/<int:pk>/", quests.quest_detail, name="app-quest"),
+    path("quests/<int:pk>/edit/", quests.quest_edit, name="app-quest-edit"),
     path("guilds/<int:pk>/description/", leaders.guild_description, name="app-guild-description"),
     path("tests/start/", guilds.test_start, name="app-test-start"),
     path("tests/attempt/<int:pk>/", guilds.test_attempt, name="app-test-attempt"),

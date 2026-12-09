@@ -17,6 +17,7 @@ import MissionCard from "../components/MissionCard";
 import { Badges, NextStep } from "../components/parts";
 import SchoolBoard from "../components/SchoolBoard";
 import { Empty, GuildChip, Page, Status } from "../components/ui";
+import ChallengeBoard from "../components/ChallengeBoard";
 
 function Hello({ user, stats }) {
   const title = stats.level_title ? stats.level_title[0].toUpperCase() + stats.level_title.slice(1) : "Начинаещ";
@@ -101,6 +102,8 @@ export default function Home() {
             </div>
 
             {data.first_steps.length > 0 && <FirstSteps steps={data.first_steps} />}
+
+            <ChallengeBoard compact guildId={user?.guild_id} />
 
             <section className="section">
               <div className="section-head">

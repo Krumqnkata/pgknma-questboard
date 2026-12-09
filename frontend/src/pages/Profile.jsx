@@ -10,6 +10,7 @@ import { useAction, useData, useTitle } from "../hooks";
 import { Who } from "../components/Avatar";
 import { Badges } from "../components/parts";
 import { GuildChip, Page, PageHead } from "../components/ui";
+import { useSession } from "../session";
 
 function Look({ data, reload }) {
   const { run, busy } = useAction(reload);
@@ -75,13 +76,16 @@ function Nickname({ data, reload }) {
 }
 
 export default function Profile() {
+  const { user } = useSession();
   useTitle("Профил");
   const state = useData(app("profile/"));
   return (
     <Page state={state}>
       {(data) => (
         <div className="narrow">
-          <PageHead title={data.nickname || data.name || data.email} text={data.role_label} />
+          <PageHead title={data.nickname || data.name || data.email} text={data.role_label}>
+            {user?.role === "student" && <Link className="btn" to="/portfolio/">Моите постижения</Link>}
+          </PageHead>
           <section className="panel">
             <dl className="facts">
               <dt>Име</dt><dd>{data.name || "няма"}</dd>

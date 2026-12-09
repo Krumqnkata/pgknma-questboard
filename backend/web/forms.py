@@ -1,4 +1,6 @@
 """Формите в страниците за ученици и учители."""
+from datetime import timedelta
+
 from django import forms
 from django.core.validators import MaxLengthValidator
 from django.db.models import Q
@@ -7,7 +9,7 @@ from accounts.models import User
 from badges.models import Badge
 from economy.models import GameSettings, Privilege
 from missions.evidence import ACCEPT, ALLOWED_TEXT, prepare_all
-from missions.models import Mission, MissionFile, team_limit
+from missions.models import GuildChallenge, Mission, MissionFile, Quest, team_limit
 from missions.services import GameRuleError, attach_to_mission, evidence_max_length, parse_nicknames
 from quizzes.models import GuildTest, Question
 
@@ -39,7 +41,7 @@ class MissionForm(forms.ModelForm):
     """Учителят създава или редактира мисия (Ф3). Правилата са в Mission.clean()."""
 
     MAIN = ["title", "description", "criteria", "guild", "xp", "deadline", "is_active"]  # останалото е в „Още настройки“
-    more_summary = "отбор, награди, заместници, подсказки, удължен срок, файлове"
+    more_summary = "куест, повтаряне, отбор, награди, заместници, подсказки, удължен срок, файлове"
 
     reviewers = TeacherChoices(
         queryset=User.objects.none(), required=False, label="Заместници при проверката",
@@ -55,8 +57,9 @@ class MissionForm(forms.ModelForm):
 
     class Meta:
         model = Mission
-        fields = ["title", "description", "criteria", "guild", "xp", "deadline", "hints_allowed", "extensions_allowed",
-                  "is_group", "team_min", "team_max", "reward_badge", "reward_item", "reviewers", "is_active"]
+        fields = ["title", "description", "criteria", "guild", "xp", "deadline", "quest", "quest_step", "repeat_weeks",
+                  "hints_allowed", "extensions_allowed", "is_group", "team_min", "team_max", "reward_badge",
+                  "reward_item", "reviewers", "is_active"]
         widgets = {
             "team_min": forms.NumberInput(attrs={"min": 2}),  # горната граница е от настройките (__init__)
             "team_max": forms.NumberInput(attrs={"min": 2}),
@@ -79,9 +82,22 @@ class MissionForm(forms.ModelForm):
             self.fields["guild"].help_text = ""
         if "reward_badge" in self.fields:
             self._setup_rewards()
+        if "quest" in self.fields:
+            self._setup_quest()
         self._setup_rest()
         if self.instance.created_by_id and self.instance.created_by.is_student:
             self._setup_for_leader(self.instance.created_by)
+
+    def _setup_quest(self):
+        """Куестовете, към които авторът може да добавя стъпки (missions/quests.py)."""
+        from missions.quests import quests_managed_by
+
+        if not self.instance.created_by_id:
+            self.fields["quest"].queryset = Quest.objects.none()
+            return
+        self.fields["quest"].queryset = quests_managed_by(self.instance.created_by).filter(
+            Q(is_active=True) | Q(pk=self.instance.quest_id))
+        self.fields["quest"].empty_label = "Не е част от куест"
 
     def _setup_for_leader(self, student):
         """
@@ -114,6 +130,7 @@ class MissionForm(forms.ModelForm):
             return True
         value = lambda name: self[name].value() if name in self.fields else None
         return bool(value("is_group") or value("reward_badge") or value("reward_item") or value("reviewers")
+                    or value("repeat_weeks") not in (None, "", 0, "0") or value("quest")
                     or "remove_files" in self.fields or not value("hints_allowed") or not value("extensions_allowed"))
 
     def _setup_rewards(self):
@@ -132,6 +149,8 @@ class MissionForm(forms.ModelForm):
         self.fields["reviewers"].queryset = User.objects.filter(
             role=User.Role.TEACHER, is_active=True).exclude(pk=self.instance.created_by_id)
         self.fields["team_min"].required = self.fields["team_max"].required = False
+        if "repeat_weeks" in self.fields:
+            self.fields["repeat_weeks"].required = False
         rules = GameSettings.load()
         self.fields["files"].widget.attrs["accept"] = ACCEPT
         self.fields["files"].help_text = (f"Указания, образец или плакат – до {rules.evidence_max_files} файла по "
@@ -146,6 +165,10 @@ class MissionForm(forms.ModelForm):
         if self.instance._state.adding:
             # Нова мисия винаги е активна – полето е само за редакция.
             del self.fields["is_active"]
+
+    # Без избор за повтаряне (напр. стара форма) = не се повтаря.
+    def clean_repeat_weeks(self):
+        return self.cleaned_data.get("repeat_weeks") or Mission.Repeat.NEVER
 
     # Празно поле за размер на отбора = стойността по подразбиране.
     def clean_team_min(self):
@@ -174,11 +197,11 @@ class HomeworkForm(MissionForm):
     """Домашна работа: мисия за избрани класове, без гилдия и без специални награди."""
 
     MAIN = ["title", "subject", "school_classes", "description", "criteria", "xp", "deadline", "is_active"]
-    more_summary = "отбор, заместници, подсказки, удължен срок, файлове"
+    more_summary = "повтаряне, отбор, заместници, подсказки, удължен срок, файлове"
 
     class Meta(MissionForm.Meta):
-        fields = ["title", "subject", "school_classes", "description", "criteria", "xp", "deadline", "hints_allowed",
-                  "extensions_allowed", "is_group", "team_min", "team_max", "reviewers", "is_active"]
+        fields = ["title", "subject", "school_classes", "description", "criteria", "xp", "deadline", "repeat_weeks",
+                  "hints_allowed", "extensions_allowed", "is_group", "team_min", "team_max", "reviewers", "is_active"]
         widgets = {**MissionForm.Meta.widgets, "school_classes": forms.CheckboxSelectMultiple}
 
     def __init__(self, *args, **kwargs):
@@ -222,6 +245,10 @@ class ClaimForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Кратко описание или връзка (например към видео)"}),
     )
     files = MultipleFileField(label="Файлове", required=False)
+    on_wall = forms.BooleanField(
+        label="Покажи на стената на гилдията, когато бъде потвърдена", required=False,
+        help_text="Съгилдийците ще видят доказателството и снимките и ще могат да реагират. Можеш да го махнеш по всяко време.",
+    )
 
     def __init__(self, *args, mission=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -229,6 +256,8 @@ class ClaimForm(forms.Form):
         self.fields["evidence"].max_length = longest
         self.fields["evidence"].validators.append(MaxLengthValidator(longest))
         self.fields["evidence"].widget.attrs["maxlength"] = longest
+        if mission is None or not mission.guild_id:
+            del self.fields["on_wall"]  # домашната е без гилдия, значи и без стена
         if mission is None or not mission.is_group:
             del self.fields["teammates"]
         else:
@@ -300,6 +329,72 @@ class BadgeGiftForm(forms.Form):
 
         super().__init__(*args, **kwargs)
         self.fields["badge"].queryset = Badge.objects.filter(rule=Badge.Rule.MANUAL, is_active=True)
+
+
+class ChallengeForm(forms.ModelForm):
+    """Предизвикателство между гилдиите (missions/challenges.py). По подразбиране – за текущата седмица."""
+
+    class Meta:
+        model = GuildChallenge
+        fields = ["title", "goal", "target", "guild", "starts_on", "ends_on", "reward_xp"]
+        widgets = {"starts_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+                   "ends_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+
+    def __init__(self, *args, editor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from economy.services import week_start_for
+
+        start = week_start_for()
+        self.initial.setdefault("starts_on", start)
+        self.initial.setdefault("ends_on", start + timedelta(days=6))
+        self.fields["guild"].empty_label = "Всички гилдии се състезават"
+        # Наградата е бонус XP за всеки член, затова е до лимита за бонус от учител.
+        self.max_xp = GameSettings.load().bonus_max_xp
+        self.fields["reward_xp"].help_text = f"Получава я всеки член на успялата гилдия. Най-много {self.max_xp} XP."
+        if editor and editor.is_student:  # ученик ръководител: само гилдиите, които води
+            from accounts.guilds import student_led_guilds
+
+            self.fields["guild"].queryset = self.fields["guild"].queryset.filter(
+                pk__in=[guild.pk for guild in student_led_guilds(editor)])
+            self.fields["guild"].required = True
+
+    def clean_reward_xp(self):
+        xp = self.cleaned_data["reward_xp"]
+        if xp > self.max_xp:
+            raise forms.ValidationError(f"Най-много {self.max_xp} XP.")
+        return xp
+
+
+class QuestForm(forms.ModelForm):
+    """Нов куест или промяна. Стъпките се добавят от страницата на куеста („Добави стъпка“)."""
+
+    class Meta:
+        model = Quest
+        fields = ["title", "description", "guild", "reward_xp", "reward_badge", "is_active"]
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, editor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["reward_badge"].queryset = Badge.objects.filter(
+            Q(rule=Badge.Rule.MISSION, is_active=True) | Q(pk=self.instance.reward_badge_id))
+        self.fields["reward_badge"].empty_label = "Без значка"
+        self.fields["guild"].empty_label = "За всички ученици"
+        self.max_xp = GameSettings.load().max_xp_per_mission
+        self.fields["reward_xp"].help_text = f"Дава се след последната стъпка. Най-много {self.max_xp} XP."
+        if editor and editor.is_student:  # ученик ръководител: само гилдиите, които води
+            from accounts.guilds import student_led_guilds
+
+            self.fields["guild"].queryset = self.fields["guild"].queryset.filter(
+                pk__in=[guild.pk for guild in student_led_guilds(editor)])
+            self.fields["guild"].required = True
+        if self.instance._state.adding:
+            del self.fields["is_active"]
+
+    def clean_reward_xp(self):
+        xp = self.cleaned_data["reward_xp"]
+        if xp > self.max_xp:
+            raise forms.ValidationError(f"Най-много {self.max_xp} XP.")
+        return xp
 
 
 class GuildTestForm(forms.ModelForm):

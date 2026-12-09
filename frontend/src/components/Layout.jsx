@@ -15,7 +15,7 @@ import Icon from "./Icon";
 const MENUS = {
   student: [
     { to: "/", label: "Начало", icon: "home", match: (p) => p === "/" },
-    { to: "/missions/", label: "Мисии", icon: "flag", match: (p) => p.startsWith("/missions") },
+    { to: "/missions/", label: "Мисии", icon: "flag", match: (p) => p.startsWith("/missions") || p.startsWith("/quests") },
     // count: "lead" – заявките, които чакат ученика ръководител (само ако води гилдия)
     { to: "/guilds/", label: "Гилдии", icon: "shield", match: (p) => p.startsWith("/guilds") || p.startsWith("/tests"), count: "lead" },
     { to: "/shop/", label: "Магазин", icon: "bag", match: (p) => p.startsWith("/shop") },
@@ -23,7 +23,7 @@ const MENUS = {
   ],
   teacher: [
     { to: "/review/", label: "Днес", icon: "check", match: (p) => p.startsWith("/review"), count: "review" },
-    { to: "/missions/", label: "Мисии", icon: "flag", match: (p) => p.startsWith("/missions") || p.startsWith("/homework") },
+    { to: "/missions/", label: "Мисии", icon: "flag", match: (p) => /^\/(missions|homework|quests)/.test(p) },
     { to: "/guilds/", label: "Гилдии", icon: "shield", match: (p) => p.startsWith("/guilds") || p.startsWith("/tests") },
     { to: "/purchases/", label: "Награди", icon: "gift", match: (p) => p.startsWith("/purchases") || p.startsWith("/rewards") },
     // На телефона класацията на учителя е от „Днес“ (стъпка „Виж резултата“), за да има място за справките.

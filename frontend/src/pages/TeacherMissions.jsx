@@ -1,7 +1,7 @@
 /* Мисиите на учителя: своите и тези, на които е заместник при проверката. */
 import { Link } from "react-router-dom";
 import { app } from "../api";
-import { dayTime } from "../format";
+import { copyLink, dayTime } from "../format";
 import { useData, useTitle } from "../hooks";
 import { GuildChip, Page, PageHead, Status, Table } from "../components/ui";
 
@@ -14,6 +14,7 @@ export default function TeacherMissions() {
         <>
           <PageHead title="Моите мисии"
             text="Мисиите, които сте публикували или проверявате като заместник, и колко заявки чакат проверка.">
+            <Link className="btn btn-outline" to="/quests/">Куестове</Link>
             <Link className="btn btn-outline" to="/homework/new/">Нова домашна</Link>
             <Link className="btn" to="/missions/new/">Нова мисия</Link>
           </PageHead>
@@ -25,7 +26,9 @@ export default function TeacherMissions() {
                   <tr key={mission.id}>
                     <td><Link to={`/missions/${mission.id}/`}><strong>{mission.title}</strong></Link>
                       {mission.author && <><br /><span className="tag">заместник на {mission.author}</span></>}
-                      {mission.is_group && <><br /><span className="tag">отборна</span></>}</td>
+                      {mission.is_group && <><br /><span className="tag">отборна</span></>}
+                      {mission.repeat && <><br /><span className="tag">повтаря се {mission.repeat}</span></>}
+                      <br /><Link className="small" to={copyLink(mission)}>Копирай</Link></td>
                     <td>{mission.is_homework ? <><span className="tag tag-homework">Домашна</span> {mission.subject}</>
                       : <GuildChip guild={mission.guild} />}</td>
                     <td className="num xp-value">{mission.xp}</td>

@@ -10,7 +10,13 @@ import { LoadError, Loading } from "./components/ui";
 import { useSession } from "./session";
 import Assistant from "./pages/Assistant";
 import Guilds from "./pages/Guilds";
+import ChallengeForm from "./pages/ChallengeForm";
 import GuildLead from "./pages/GuildLead";
+import GuildWall from "./pages/GuildWall";
+import Portfolio, { Certificate } from "./pages/Portfolio";
+import QuestDetail from "./pages/QuestDetail";
+import QuestForm from "./pages/QuestForm";
+import Quests from "./pages/Quests";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Leaderboard from "./pages/Leaderboard";
@@ -107,6 +113,14 @@ export default function App() {
 
         <Route path="guilds" element={<Only roles={ST}><ByRole student={<Guilds />} teacher={<TeacherGuilds />} /></Only>} />
         <Route path="guilds/:id/lead" element={<Only roles={S}><GuildLead /></Only>} />
+        <Route path="guilds/:id/wall" element={<Only roles={ST}><GuildWall /></Only>} />
+        <Route path="challenges/new" element={<Only roles={TL}><ChallengeForm /></Only>} />
+        <Route path="portfolio" element={<Only roles={S}><Portfolio /></Only>} />
+        <Route path="portfolio/certificate" element={<Only roles={S}><Certificate /></Only>} />
+        <Route path="quests" element={<Only roles={ST}><Quests /></Only>} />
+        <Route path="quests/new" element={<Only roles={TL}><QuestForm /></Only>} />
+        <Route path="quests/:id" element={<Only roles={ST}><QuestDetail /></Only>} />
+        <Route path="quests/:id/edit" element={<Only roles={TL}><QuestForm edit /></Only>} />
         <Route path="tests" element={<Only roles={TL}><Tests /></Only>} />
         <Route path="tests/new" element={<Only roles={TL}><TestCreate /></Only>} />
         <Route path="tests/:id" element={<Only roles={TL}><TestEdit /></Only>} />

@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .errors import GameRuleError  # noqa: F401 – другите модули я внасят оттук
+from .quests import check_claim as check_quest_step
 from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile
 
 
@@ -29,12 +30,22 @@ def visible_to(student):
 
 
 def missions_for_student(student=None):
-    """Каквото ученикът вижда: активни, с неизтекъл срок, а от домашните – само за неговия клас."""
+    """
+    Каквото ученикът вижда: активни, с неизтекъл срок, а от домашните – само за неговия клас.
+    Стъпките от куест се виждат, когато се отключат (missions/quests.py).
+    """
+    from .quests import locked_ids
+
     now = timezone.now()
     in_time = Q(deadline__gte=now)
     if student is not None:  # и тези, чийто срок този ученик си е удължил
         in_time |= Q(pk__in=DeadlineExtension.objects.filter(student=student, until__gte=now).values("mission_id"))
-    return Mission.objects.filter(visible_to(student), in_time, is_active=True).select_related("guild")
+    missions = Mission.objects.filter(visible_to(student), in_time, is_active=True).select_related("guild", "quest")
+    if student is not None:
+        missions = missions.exclude(pk__in=locked_ids(student))
+    else:  # гостите (началната страница) виждат само първите стъпки на куестовете
+        missions = missions.exclude(quest__isnull=False, quest_step__gt=1)
+    return missions
 
 
 def missions_for_teacher(teacher):
@@ -161,7 +172,7 @@ def leave_team(student, mission):
                link=reverse("mission_detail", args=[mission.pk]))
 
 
-def submit_claim(student, mission, evidence, files=(), teammates=()):
+def submit_claim(student, mission, evidence, files=(), teammates=(), on_wall=False):
     """
     Ученикът заявява, че е изпълнил мисия (Ф4). Доказателството е текст
     (описание или връзка) и/или до няколко снимки или PDF файла.
@@ -183,6 +194,7 @@ def submit_claim(student, mission, evidence, files=(), teammates=()):
         raise GameRuleError("Само ученици могат да заявяват изпълнение на мисия.")
     if mission.created_by_id == student.pk:
         raise GameRuleError("Не можеш да заявиш мисия, която сам си пуснал.")
+    check_quest_step(student, mission)
 
     if not mission.is_visible_to(student):
         raise GameRuleError("Тази домашна не е за твоя клас.")
@@ -216,6 +228,7 @@ def submit_claim(student, mission, evidence, files=(), teammates=()):
                 raise GameRuleError("Вече имате заявка за тази мисия.")
             _set_team(claim, mates)
             _attach(claim, prepared)
+            _wall_choice(claim, on_wall)
             return claim
 
         if claim.status == Claim.Status.REJECTED:
@@ -224,11 +237,18 @@ def submit_claim(student, mission, evidence, files=(), teammates=()):
             if prepared:
                 claim.files.all().delete()  # новите файлове заменят старите (сигналът трие и самите файлове)
             _attach(claim, prepared)
+            _wall_choice(claim, on_wall)
             return claim
 
     if claim.captain_id:
         raise GameRuleError(f"Вече си в отбора на {claim.captain.student.nickname}.")
     raise GameRuleError("Вече имате заявка за тази мисия.")
+
+
+def _wall_choice(claim, on_wall):
+    """Стена на гилдията (missions/wall.py): само за мисия с гилдия, ако ученикът е избрал."""
+    claim.on_wall = bool(on_wall and claim.mission.guild_id)
+    Claim.objects.filter(pk=claim.pk).update(on_wall=claim.on_wall)
 
 
 def _attach(claim, prepared):

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin, TabularInline
 
-from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile
+from .models import Claim, DeadlineExtension, EvidenceFile, Mission, MissionFile, Quest, QuestCompletion
 
 
 class EvidenceFileInline(TabularInline):
@@ -40,6 +40,22 @@ class MissionAdmin(ModelAdmin):
     inlines = [MissionFileInline]
     search_fields = ["title", "description"]
     date_hierarchy = "deadline"
+
+
+@admin.register(Quest)
+class QuestAdmin(ModelAdmin):
+    """Куестовете: поредици от мисии. Стъпките са мисиите с поле „куест“ (missions/quests.py)."""
+
+    list_display = ["title", "guild", "reward_xp", "is_active", "created_by", "created_at"]
+    list_filter = ["is_active", "guild"]
+    search_fields = ["title", "description"]
+
+
+@admin.register(QuestCompletion)
+class QuestCompletionAdmin(ModelAdmin):
+    list_display = ["quest", "student", "completed_at"]
+    list_filter = ["quest"]
+    readonly_fields = ["quest", "student", "xp_entry", "badge_award", "completed_at"]
 
 
 @admin.register(DeadlineExtension)

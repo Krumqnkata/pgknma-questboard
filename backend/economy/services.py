@@ -18,6 +18,7 @@ from badges.models import StudentBadge
 from badges.services import award_badges
 from missions.deadlines import with_extension
 from missions.models import Claim
+from missions.quests import complete_if_done, undo_completion
 from missions.services import GameRuleError, claims_to_decide, missions_reviewed_by
 from notifications.models import Notification
 from notifications.services import notify
@@ -268,6 +269,7 @@ def _approve_one(claim, reviewer, comment, now):
     if new_level:
         notify(student, Notification.Kind.LEVEL_UP, f"Мина на {str(new_level).lower()}!", link=reverse("home"))
     _give_mission_rewards(claim, reviewer)
+    complete_if_done(student, claim.mission, reviewer, now)  # последна стъпка от куест: бонусът накрая
     award_badges(student)
     return ReviewResult(claim=claim, xp=xp, coins=coins, new_level=new_level)
 
@@ -479,6 +481,7 @@ def undo_approval(actor, claim, why, now=None):
             User.objects.select_for_update().get(pk=member.student_id)
             for entry in member.xp_transactions.filter(amount__gt=0, reversal__isnull=True):
                 _undo_xp(entry, actor, why, now)
+            undo_completion(member.student, member.mission, actor, why)  # и наградата на завършен куест
             _take_mission_rewards(member)
             Claim.objects.filter(pk=member.pk).update(status=Claim.Status.REJECTED, reviewed_by=actor,
                                                       reviewed_at=timezone.now(), review_comment=why)

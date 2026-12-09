@@ -4,7 +4,7 @@
  * Нищо не се публикува без учителя.
  */
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, app } from "../api";
 import { useData, useTitle } from "../hooks";
 import { useSession } from "../session";
@@ -57,9 +57,16 @@ export default function MissionForm({ homework = false, edit = false }) {
   // Ученик ръководител пуска мисии за гилдията си и се връща в „Ръководство“.
   const leader = user.role === "student";
   const hub = leader ? `/guilds/${user.leads[0]}/lead/` : "/missions/";
-  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${homework ? "?kind=homework" : ""}`);
+  // ?copy=<номер>: формата идва попълнена като тази мисия (без срока)
+  const [params] = useSearchParams();
+  const copy = edit ? null : params.get("copy");
+  const quest = edit ? null : params.get("quest"); // ?quest=<номер>: новата мисия е следващата стъпка
+  const query = new URLSearchParams({
+    ...(homework && { kind: "homework" }), ...(copy && { copy }), ...(quest && { quest }),
+  }).toString();
+  const url = edit ? app(`missions/${id}/edit/`) : app(`missions/new/${query ? `?${query}` : ""}`);
   const state = useData(url);
-  const title = edit ? "Редакция" : homework ? "Нова домашна" : "Нова мисия";
+  const title = edit ? "Редакция" : `${homework ? "Нова домашна" : "Нова мисия"}${copy ? " (копие)" : ""}`;
   useTitle(title);
 
   return (
@@ -72,7 +79,8 @@ export default function MissionForm({ homework = false, edit = false }) {
           <div className="mission-layout">
             <section className="panel">
               <SchemaForm schema={data.form} action={url} preset={preset} submit={edit ? "Запази промените" : "Публикувай"}
-                onDone={(result) => navigate(leader ? `/guilds/${result.guild}/lead/` : `/missions/${result.id}/`)}>
+                onDone={(result) => navigate(quest ? `/quests/${quest}/`
+                  : leader ? `/guilds/${result.guild}/lead/` : `/missions/${result.id}/`)}>
                 <Link className="btn btn-outline" to={edit ? `/missions/${id}/` : hub}>Отказ</Link>
               </SchemaForm>
             </section>
