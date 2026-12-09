@@ -286,10 +286,47 @@ tr.gap td { padding: 0.2rem; text-align: center; color: var(--ink-soft); backgro
   .ranking .chip { gap: 0; padding: 0.3rem; font-size: 0; }
 }
 
-/* Имейлът при вход: име @ доставчик (components/EmailField.jsx) */
-.email-split { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-.email-split > input { flex: 1 1 7rem; min-width: 0; }
-.email-at { font-size: 1.1rem; font-weight: 850; color: var(--ink-soft); }
-.email-split > select, .email-own { flex: 1 1 9rem; min-width: 0; }
-.email-own { display: flex; gap: 0.4rem; align-items: center; }
+/* Имейлът при вход: едно поле с име и доставчик вдясно (components/EmailField.jsx) */
+.email-box {
+  position: relative; display: flex; align-items: center; gap: 0.25rem; min-height: 50px; padding: 0.25rem;
+  background: var(--sunken); border: 2px solid transparent; border-radius: 14px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.email-box:hover { background: color-mix(in srgb, var(--sunken) 70%, var(--line)); }
+.email-box:focus-within, .email-box.is-open { background: var(--surface); border-color: var(--accent); }
+.email-box input, .email-box input:hover, .email-box input:focus { min-height: 38px; padding: 0.35em 0.4em; background: none; border: 0; }
+.email-box .email-name { flex: 1 1 5rem; min-width: 4rem; padding-left: 0.65em; }
+.email-at { color: var(--ink-soft); font-weight: 800; }
+.email-domain {
+  display: inline-flex; align-items: center; gap: 0.1rem; flex: 0 1 auto; min-width: 0; max-width: 62%;
+  min-height: 38px; padding: 0 0.55rem 0 0.75rem; font: inherit; font-weight: 750; color: var(--ink);
+  background: var(--surface); border: 0; border-radius: 10px; box-shadow: var(--shadow); cursor: pointer;
+}
+.email-domain:hover, .email-box.is-open .email-domain { color: var(--accent); background: var(--accent-bg); box-shadow: none; }
+.email-domain-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.email-domain .icon { flex: none; margin-left: 0.2rem; transition: transform 0.15s ease; }
+.email-box.is-open .email-domain .icon { transform: rotate(180deg); }
+.email-own { display: flex; align-items: center; flex: 0 1 55%; min-width: 0; padding-left: 0.3rem; }
 .email-own input { flex: 1; min-width: 0; }
+.email-pick {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: var(--ink-soft);
+  background: var(--surface); border: 0; border-radius: 10px; box-shadow: var(--shadow); cursor: pointer;
+}
+.email-menu {
+  position: absolute; z-index: 20; top: calc(100% + 0.45rem); left: 0; right: 0;
+  max-height: min(21rem, 55vh); overflow-y: auto; margin: 0; padding: 0.4rem; list-style: none;
+  background: var(--surface); border-radius: 18px; box-shadow: var(--shadow-up); outline: none;
+  animation: pop-in 0.16s ease-out; transform-origin: top center;
+}
+.email-group { padding: 0.55rem 0.75rem 0.25rem; font-size: 0.75rem; font-weight: 800; color: var(--ink-soft); }
+.email-divider { height: 1px; margin: 0.35rem 0.5rem; background: var(--line); }
+.email-option {
+  display: flex; align-items: center; gap: 0.45rem; padding: 0.55rem 0.7rem 0.55rem 0.5rem;
+  font-weight: 700; border-radius: 12px; cursor: pointer;
+}
+.email-option.is-active { background: var(--sunken); }
+.email-option[aria-selected="true"] { color: var(--accent); }
+.email-option small { margin-left: auto; font-size: 0.78rem; font-weight: 650; color: var(--ink-soft); }
+.email-option > .icon:last-child { margin-left: auto; color: var(--ink-soft); }
+.email-tick { display: grid; place-items: center; width: 18px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .email-menu { animation: none; } .email-domain .icon { transition: none; } }

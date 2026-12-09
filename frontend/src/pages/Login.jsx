@@ -57,7 +57,9 @@ export default function Login() {
         {error && <p className="note note-error" role="alert">{error}</p>}
         <div className="field">
           <label htmlFor="email">Имейл</label>
-          {domains.length > 0 ? <EmailField domains={domains} onChange={setEmail} /> : (
+          {domains.length > 0 ? (
+            <EmailField domains={domains} schoolDomain={school?.email?.split("@")[1]} onChange={setEmail} />
+          ) : (
             <input id="email" type="email" autoComplete="username" required autoFocus value={email}
               onChange={(e) => setEmail(e.target.value.trim())} />
           )}
